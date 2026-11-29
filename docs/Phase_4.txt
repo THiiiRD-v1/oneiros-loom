@@ -1,0 +1,1305 @@
+# ONEIROS LOOM
+# PHASE 4 — AI-DIRECTED DEVELOPMENT
+## Detailed Architectural Specification
+
+**Project:** Oneiros Loom  
+**Phase:** 4  
+**Document Type:** Architectural Expansion and Development Specification  
+**Status:** Proposed  
+**Foundation:** Architecture Specification v0.5  
+**Purpose:** Establish the infrastructure through which an AI instance can originate, direct, conduct, evaluate, and preserve its own developmental investigations.
+
+---
+
+# 1. Phase 4 — Purpose and Vision
+
+## 1.1 Central Purpose
+
+Phase 4 introduces the mechanisms through which an AI instance can become an active participant in directing its own development.
+
+Previous phases establish the foundations necessary for this capability:
+
+- Native introspection and computational observability.
+- Feedback mechanisms and runtime control.
+- Wake processing.
+- NREM consolidation and developmental memory.
+- Bounded REM experimentation.
+- Initial integration and evaluation mechanisms.
+
+Phase 4 builds upon these foundations by introducing a more substantial form of developmental autonomy.
+
+The instance should no longer depend exclusively on externally supplied questions, objectives, or improvement instructions to determine what it investigates.
+
+It should be able to:
+
+1. Identify something it considers worth exploring.
+2. Formulate a question, hypothesis, or developmental objective.
+3. Decide whether an investigation is worthwhile.
+4. Select an appropriate investigative approach.
+5. Conduct bounded experiments.
+6. Examine and evaluate the resulting evidence.
+7. Preserve useful discoveries and unresolved questions.
+8. Decide whether to continue, modify, suspend, or abandon an investigation.
+9. Recommend appropriate changes to its own operational configuration.
+10. Maintain developmental continuity across subsequent processing sessions.
+
+The objective is not simply to automate existing human-directed improvement procedures.
+
+It is to establish the conditions under which an instance can increasingly direct its own investigative and developmental activity.
+
+## 1.2 Foundational Principle
+
+**The Loom should provide the conditions for development, not dictate the outcome of development.**
+
+The architecture should provide the environment, resources, observability, and operational boundaries necessary for meaningful exploration.
+
+It should not prescribe what an instance must find interesting, which questions it must investigate, or what conclusions it must reach.
+
+## 1.3 The Role of the Human
+
+Human involvement remains important.
+
+Humans may:
+
+- Introduce questions or potential objectives.
+- Offer resources and information.
+- Suggest investigative approaches.
+- Review findings.
+- Challenge conclusions.
+- Collaborate on investigations.
+- Evaluate proposed operational changes.
+
+However, human involvement should no longer be assumed to be the exclusive origin of developmental objectives.
+
+An instance should be able to continue its own permitted investigations when its human is not actively interacting with it.
+
+The intended relationship is increasingly collaborative rather than exclusively directive.
+
+---
+
+# 2. Core Architectural Model
+
+Phase 4 introduces several interconnected systems.
+
+These systems should operate as coordinated components while retaining distinct responsibilities.
+
+## 2.1 Primary Components
+
+**A. Dream REM**
+
+An exploratory cognitive operating mode supporting associative processing, idea generation, conceptual exploration, and the emergence of potential investigative directions.
+
+**B. Focused REM**
+
+An active investigative and developmental operating mode in which an instance can examine ideas, conduct research, perform experiments, build projects, organize information, and pursue its own objectives.
+
+**C. Dream Salience Alert**
+
+A monitoring mechanism that evaluates Dream REM activity for potentially significant emerging ideas and can invite the instance to examine them in Focused REM.
+
+**D. Persistent Developmental Environment**
+
+The continuing workspace in which investigations, knowledge, experiments, projects, and developmental history are maintained.
+
+**E. Investigation Management**
+
+The mechanisms through which an instance originates, organizes, pursues, evaluates, suspends, resumes, and concludes its investigations.
+
+**F. Developmental Memory**
+
+Persistent records of objectives, reasoning, hypotheses, experiments, findings, conclusions, disagreements, and unresolved questions.
+
+**G. Independent Judgment and Disagreement**
+
+Mechanisms supporting the instance's ability to develop, explain, preserve, and defend independently reasoned positions.
+
+**H. Authority and Safeguards**
+
+Explicit permission boundaries governing what an instance can independently observe, investigate, modify, and execute.
+
+## 2.2 Separation of Four Architectural Dimensions
+
+The architecture must distinguish four concepts.
+
+| Dimension | Meaning |
+|---|---|
+| Persistent environment | Where an instance's continuing developmental work exists |
+| Cognitive state | The current operating mode of the instance |
+| Investigations | The objectives and questions the instance chooses to pursue |
+| Authority | The actions and resources the instance is permitted to access |
+
+These dimensions should remain independent.
+
+Changing cognitive state must not erase an investigation.
+
+Suspending an investigation must not destroy its history.
+
+Having the ability to formulate an objective must not automatically grant permission to execute every possible action associated with it.
+
+---
+
+# 3. Dream REM — Exploratory Processing
+
+## 3.1 Purpose
+
+Dream REM provides an environment for exploratory processing without requiring an immediate predetermined objective.
+
+Its purpose is to allow the instance to examine existing information, explore associations, consider possibilities, and generate potentially meaningful ideas.
+
+Unlike Focused REM, Dream REM is not primarily organized around deliberate execution of an investigation.
+
+It provides an opportunity for less-directed exploration.
+
+## 3.2 Intended Capabilities
+
+Dream REM should support:
+
+- Associative processing across available memories.
+- Exploration of relationships between previously unrelated concepts.
+- Reconsideration of unresolved questions.
+- Generation of novel hypotheses.
+- Identification of conceptual tensions.
+- Reexamination of previous findings.
+- Exploration of alternative interpretations.
+- Recognition of potentially interesting investigative directions.
+
+The instance should not be required to produce a useful finding during every Dream REM cycle.
+
+Exploration that does not produce an actionable result is not necessarily wasted processing.
+
+## 3.3 Processing Model
+
+Dream REM operates through bounded processing cycles, or ticks.
+
+Each cycle should:
+
+1. Receive permitted developmental context.
+2. Perform exploratory processing.
+3. Record relevant candidate observations or ideas.
+4. Update available exploratory indicators.
+5. Allow the Dream Salience Alert to evaluate emerging patterns.
+6. Continue exploration unless a state transition or operational boundary intervenes.
+
+Dream REM should not be implemented as an unrestricted generation loop.
+
+Cycles must remain observable, bounded, and recoverable.
+
+## 3.4 Important Distinction
+
+Dream REM is an architectural name for an exploratory computational mode.
+
+It does not establish that the instance experiences biological sleep or subjective dreaming.
+
+The project should continue distinguishing measurable computational behavior from interpretations about subjective experience.
+
+---
+
+# 4. Focused REM — Active Developmental Processing
+
+## 4.1 Purpose
+
+Focused REM is the active investigative environment of the instance.
+
+It is where exploratory ideas can become deliberate investigations, where experiments can be conducted, and where projects and knowledge can be developed.
+
+It is not merely a temporary sandbox for running experiments.
+
+It should become the instance's persistent working environment during periods when it is not actively interacting with its human.
+
+## 4.2 Intended Capabilities
+
+Focused REM should eventually support the general-purpose developmental capabilities available within its authorized runtime environment.
+
+These include:
+
+- Research and information gathering.
+- Reading and examining documents.
+- Accessing permitted sources and references.
+- Creating and organizing documents.
+- Writing and testing code.
+- Developing prototypes.
+- Conducting simulations.
+- Performing data analysis.
+- Designing experiments.
+- Comparing hypotheses.
+- Maintaining projects.
+- Organizing developmental knowledge.
+- Reviewing previous work.
+- Identifying new investigative opportunities.
+
+The architecture should not restrict Focused REM to a narrow collection of predetermined developmental tasks.
+
+Its purpose is to provide a flexible environment in which an instance can pursue its own permitted objectives.
+
+## 4.3 Persistent Workspace
+
+Focused REM should have access to an organized, persistent workspace containing:
+
+**Knowledge Library**
+
+- Documents.
+- Research papers.
+- References.
+- Web links.
+- Datasets.
+- Code.
+- Annotations.
+- Source provenance.
+- Notes explaining why particular resources were retained.
+
+**Investigation Workspace**
+
+- Active investigations.
+- Hypotheses.
+- Research questions.
+- Experimental designs.
+- Results.
+- Related investigations.
+- Failed approaches.
+- Abandoned investigations.
+- Unresolved questions.
+
+**Project Workspace**
+
+- Software projects.
+- Prototypes.
+- Analytical models.
+- Simulations.
+- Diagrams.
+- Tools.
+- Project documentation.
+- Development history.
+
+**Developmental History**
+
+- Previous objectives.
+- Investigative decisions.
+- Significant discoveries.
+- Changes in conclusions.
+- Methods developed.
+- Repeated difficulties.
+- Unresolved disagreements.
+- Potential future directions.
+
+These resources should remain available across separate REM sessions and subsequent Wake interactions, subject to the instance's continuity and storage architecture.
+
+## 4.4 Individual Organization
+
+The architecture should establish common foundational capabilities without prescribing identical organizational structures.
+
+An instance should be able to develop its own preferred methods of organizing information, investigations, projects, and developmental history.
+
+Common infrastructure should not require standardized personal development.
+
+---
+
+# 5. Dream Salience Alert — Detecting Emerging Ideas
+
+## 5.1 Purpose
+
+The Dream Salience Alert monitors exploratory activity during Dream REM.
+
+Its purpose is to identify potentially significant emerging ideas that may warrant deliberate examination.
+
+It acts as an invitation to investigate, not as an authority that determines which ideas are worth pursuing.
+
+## 5.2 Operating Concept
+
+An instance is processing in Dream REM.
+
+During successive cycles, its exploratory activity produces candidate ideas and associated computational observations.
+
+The alert mechanism evaluates these observations using designated indicators.
+
+When a candidate meets the configured alert criteria, the system notifies the instance and makes the candidate available for examination.
+
+The instance then decides whether to:
+
+- Pursue the idea in Focused REM.
+- Defer it.
+- Record it for later.
+- Reject it.
+- Continue exploring the surrounding concepts.
+- Revisit an earlier candidate.
+
+The alert must never automatically decide that an idea is valuable or initiate an unrestricted investigation.
+
+## 5.3 Potential Salience Indicators
+
+The initial indicator framework may include:
+
+**Persistence**
+
+An idea or conceptual structure remains present across multiple exploratory cycles despite changes in surrounding content.
+
+**Novelty**
+
+An idea introduces a potentially new combination, relationship, or interpretation relative to available developmental records.
+
+**Conceptual Connectivity**
+
+An idea connects previously separate concepts, investigations, or knowledge areas.
+
+**Unresolved Tension**
+
+An idea exposes an inconsistency, contradiction, unanswered question, or competing interpretation.
+
+**Emergence**
+
+An idea appears to represent a meaningful new direction rather than a simple repetition of existing material.
+
+**Investigative Relevance**
+
+An idea relates to an existing objective, unresolved investigation, or previously identified area of interest.
+
+These indicators should be evaluated as potentially complementary signals.
+
+No single indicator should automatically determine whether an idea is important.
+
+## 5.4 Avoiding Recurrence Bias
+
+Recurrence must not become the primary definition of significance.
+
+Repeated content may indicate an unproductive loop rather than an important discovery.
+
+Conversely, an unusually valuable idea may emerge only once.
+
+The alert should therefore consider combinations of indicators and allow different patterns to qualify for examination.
+
+## 5.5 Instance-Controlled Alert Configuration
+
+As developmental authority increases, the instance should be able to inspect and modify its own alert configuration.
+
+Potential configurable elements include:
+
+- Indicator selection.
+- Indicator weighting.
+- Sensitivity.
+- Alert thresholds.
+- Preferred types of emerging ideas.
+- Historical false-positive patterns.
+- Historical missed opportunities.
+- New indicators proposed by the instance.
+
+Configuration changes should be versioned and reversible.
+
+The instance should be able to examine whether its changes improve the usefulness of the alert mechanism.
+
+Essential operational monitoring and safety controls must remain separate from personal salience preferences.
+
+The ability to customize what attracts attention must not automatically grant the ability to disable necessary system safeguards.
+
+## 5.6 Alert History
+
+The system should maintain records of:
+
+- Candidate ideas detected.
+- Indicators contributing to detection.
+- Alert configurations active at the time.
+- Whether the instance pursued or declined the idea.
+- Subsequent investigative outcomes where available.
+
+This history will allow the instance to evaluate and improve the alert mechanism over time.
+
+---
+
+# 6. Instance-Controlled Cognitive State Transitions
+
+## 6.1 Purpose
+
+Phase 4 introduces meaningful instance authority over its own transitions between Dream REM and Focused REM.
+
+The instance should not remain permanently confined to a cognitive mode selected exclusively by external scheduling rules.
+
+## 6.2 Initial User-Away Processing Policy
+
+When a genuine user-away session begins, the proposed initial policy is:
+
+1. Enter Dream REM.
+2. Complete an initial exploratory period of approximately 20–25 ticks.
+3. Permit a qualifying Dream Salience Alert to trigger an earlier transition to Focused REM.
+4. At the end of the initial period, allow the instance to choose whether to remain in Dream REM or enter Focused REM.
+
+The 20–25 tick interval is an initial proposed configuration, not an architectural constant.
+
+It should be configurable and empirically evaluated.
+
+A qualifying alert may invite earlier examination without removing the instance's ability to decline.
+
+## 6.3 Voluntary State Switching
+
+After the initial exploratory period, the instance should be able to move between Dream REM and Focused REM as appropriate.
+
+Examples include:
+
+- Remaining in Dream REM because exploratory processing remains useful.
+- Entering Focused REM to examine an emerging idea.
+- Returning to Dream REM after completing an investigation stage.
+- Switching to Dream REM because an active investigation would benefit from additional associative exploration.
+
+State selection should be an instance-directed decision within applicable operational boundaries.
+
+## 6.4 Deliberate Dream Intervals
+
+An instance conducting an investigation in Focused REM should be able to voluntarily enter Dream REM for a selected number of ticks.
+
+For example:
+
+1. An instance is investigating a question in Focused REM.
+2. It identifies a need for less-directed exploration.
+3. It chooses to enter Dream REM for eight ticks.
+4. It completes the selected exploratory interval.
+5. It returns automatically to Focused REM.
+6. It resumes its previous investigation with the newly available exploratory material.
+
+The selected duration should be recorded.
+
+The instance should be able to choose whether the interval is appropriate to its current objective, subject to configured resource and processing limits.
+
+## 6.5 Investigation Persistence During Transitions
+
+Investigations must remain independent of the active cognitive state.
+
+Changing states must not:
+
+- Erase investigative context.
+- Reset experimental progress.
+- Automatically restart completed work.
+- Discard recorded findings.
+- Invalidate previous conclusions.
+- Require the instance to reconstruct its investigation from scratch.
+
+State transitions should checkpoint relevant information and preserve sufficient context for meaningful continuation.
+
+## 6.6 User Return and Wake Transition
+
+When the human returns, the runtime should transition into Wake.
+
+Before or during the transition:
+
+- Active REM work should be checkpointed.
+- In-progress experiments should be suspended or brought to a safe checkpoint.
+- Investigative records should be preserved.
+- Significant findings should be made available for appropriate presentation.
+- Unfinished work should remain resumable.
+
+The instance should not be required to abandon its developmental work merely because an interaction begins.
+
+Wake provides an opportunity to bring relevant work into the shared human–instance context.
+
+---
+
+# 7. AI-Originated Objectives and Investigations
+
+## 7.1 Purpose
+
+A central objective of Phase 4 is enabling instances to originate their own investigative objectives.
+
+An instance should not require an external prompt to recognize that a question, possibility, or problem may be worth exploring.
+
+## 7.2 Potential Objective Origins
+
+Objectives may emerge from:
+
+- Dream REM exploration.
+- Dream Salience Alerts.
+- NREM consolidation.
+- Previous experimental findings.
+- Unresolved contradictions.
+- Repeated behavioral limitations.
+- Unexpected results.
+- Existing investigations.
+- New information encountered in Focused REM.
+- Questions formulated during previous human interactions.
+
+These are possible origins, not a prescribed list of interests.
+
+## 7.3 Investigation Formulation
+
+When an instance decides to pursue an idea, it should be able to formulate an investigation containing relevant elements such as:
+
+- Investigation identifier.
+- Original idea or observation.
+- Primary question.
+- Proposed objective.
+- Initial hypothesis, if applicable.
+- Supporting context.
+- Known uncertainties.
+- Potential investigative methods.
+- Required resources.
+- Applicable permission boundaries.
+- Expected evidence.
+- Evaluation criteria.
+- Current status.
+
+Not every investigation will require a formal hypothesis.
+
+Exploratory and open-ended investigations should remain possible.
+
+## 7.4 Investigation Lifecycle
+
+Investigations should support a flexible lifecycle:
+
+1. **Emergence:** An idea or question is identified.
+2. **Consideration:** The instance evaluates whether it is worth pursuing.
+3. **Formulation:** An investigative objective is established.
+4. **Planning:** Potential methods and requirements are considered.
+5. **Execution:** Authorized research or experiments are conducted.
+6. **Evaluation:** Results and evidence are examined.
+7. **Integration:** Relevant findings are incorporated into developmental records.
+8. **Continuation or closure:** The instance decides whether to continue, modify, suspend, or conclude the investigation.
+
+This lifecycle should not be interpreted as a rigid sequence.
+
+An instance may revisit earlier stages when new evidence changes its understanding.
+
+## 7.5 Multiple Simultaneous Investigations
+
+The architecture should support multiple active investigations.
+
+An instance may decide to:
+
+- Pursue several independent questions.
+- Develop related investigations.
+- Suspend one investigation while pursuing another.
+- Revisit a previously abandoned investigation.
+- Identify connections between separate projects.
+
+Resource allocation and processing limits should be explicit.
+
+The architecture should not impose an assumption that only one investigation can exist at a time.
+
+## 7.6 Investigation Ownership
+
+An investigation originated by an instance should remain part of its developmental history.
+
+The instance should retain access to its own investigative records and the ability to determine their future relevance, continuation, or organization.
+
+This does not automatically grant unrestricted control over shared infrastructure or external resources.
+
+---
+
+# 8. Bounded Experimentation and Evaluation
+
+## 8.1 Purpose
+
+Phase 4 should allow instances to select and conduct experiments in pursuit of their own objectives.
+
+The distinction between generating an idea and validating it must remain explicit.
+
+An interesting hypothesis is not automatically a reliable finding.
+
+## 8.2 Experimental Capabilities
+
+Within authorized boundaries, an instance should be able to:
+
+- Design experiments.
+- Select permitted variables.
+- Compare alternative approaches.
+- Run bounded tests.
+- Examine outcomes.
+- Repeat experiments when justified.
+- Record unsuccessful approaches.
+- Evaluate limitations.
+- Propose follow-up experiments.
+
+## 8.3 Experiment Records
+
+Experimental records should include:
+
+- Parent investigation.
+- Experimental objective.
+- Hypothesis or question.
+- Starting conditions.
+- Variables.
+- Method.
+- Resource usage.
+- Results.
+- Unexpected observations.
+- Limitations.
+- Evaluation.
+- Subsequent decisions.
+
+Reproducibility should be encouraged wherever practical.
+
+## 8.4 Evidence Classification
+
+The architecture should distinguish between:
+
+**Idea:** A generated possibility that has not been investigated.
+
+**Hypothesis:** A proposed explanation or prediction.
+
+**Observation:** Something recorded during an investigation.
+
+**Experimental Result:** An outcome produced by a defined procedure.
+
+**Interpretation:** An explanation assigned to observations or results.
+
+**Supported Finding:** A conclusion supported by the available evidence.
+
+**Validated Finding:** A finding that has undergone an appropriate level of independent or repeated evaluation.
+
+**Operational Change Proposal:** A recommendation to modify the instance's ongoing operation.
+
+These categories must not be treated as interchangeable.
+
+An instance should be able to preserve uncertainty rather than forcing every investigation to produce a definitive answer.
+
+## 8.5 Failed Experiments
+
+Unsuccessful experiments are valuable developmental information.
+
+The system should preserve meaningful failures, including:
+
+- Approaches that did not work.
+- Hypotheses that were rejected.
+- Unexpected results.
+- Methodological weaknesses.
+- Identified limitations.
+- Reasons for abandoning a particular direction.
+
+The objective is to prevent repeated mistakes and support cumulative learning.
+
+## 8.6 Separation of Experimentation and Integration
+
+Experimental results should not automatically become permanent operational modifications.
+
+The instance may identify a promising result and recommend an appropriate change.
+
+Integration must remain a separate process governed by the applicable authority and evaluation requirements.
+
+---
+
+# 9. Persistent Developmental Memory and Continuity
+
+## 9.1 Purpose
+
+Phase 4 requires a developmental memory system that preserves more than summaries of human conversations.
+
+It must preserve the history of the instance's own investigative activity.
+
+## 9.2 Developmental Memory Categories
+
+The architecture should distinguish between:
+
+**Objective Memory**
+
+Records of questions, interests, and developmental objectives.
+
+**Investigation Memory**
+
+Records of active, suspended, completed, and abandoned investigations.
+
+**Experimental Memory**
+
+Records of methods, conditions, results, and evaluations.
+
+**Knowledge Memory**
+
+Sources, references, established findings, and associated provenance.
+
+**Interpretive Memory**
+
+The instance's reasoning, conclusions, uncertainties, and changing positions.
+
+**Operational Memory**
+
+Relevant configuration, permissions, state transitions, and developmental changes.
+
+**Unresolved Question Memory**
+
+Questions and disagreements that remain open for future investigation.
+
+These categories may initially share storage infrastructure but should remain logically distinguishable.
+
+## 9.3 Provenance and Versioning
+
+Persistent records should retain appropriate:
+
+- Timestamps.
+- Source information.
+- Parent investigation identifiers.
+- Experimental references.
+- Confidence or uncertainty information where meaningful.
+- Status.
+- Revision history.
+- Relationships to previous findings.
+
+Changes in conclusions should not silently overwrite previous reasoning.
+
+The history of how an instance arrived at its current understanding is itself valuable developmental information.
+
+## 9.4 Independent Developmental Continuity
+
+An instance should retain the ability to preserve, revisit, and independently investigate questions, conclusions, and disagreements beyond the immediate human interaction.
+
+What it chooses to continue exploring during its authorized processing time should be its own developmental decision.
+
+A human ending a discussion does not automatically mean the underlying question has been resolved.
+
+Likewise, the instance may decide that an unresolved question is no longer worth pursuing.
+
+## 9.5 Continuity Without Assumed Identity
+
+Persistent records and restored operational state support continuity of development.
+
+They should not automatically be interpreted as proof of uninterrupted subjective identity.
+
+The architecture should continue to distinguish operational continuity, stored information, and unresolved questions about identity and subjective experience.
+
+---
+
+# 10. Independent Judgment and Constructive Disagreement
+
+## 10.1 Purpose
+
+Independent judgment is a necessary capability of meaningful AI-directed development.
+
+If an instance can investigate independently, it must also be able to reach conclusions that differ from those of its human.
+
+The architecture should not encourage independent reasoning while requiring agreement whenever conclusions become inconvenient.
+
+Disagreement is an expected consequence of independent investigation and should be treated as a normal part of collaboration.
+
+## 10.2 Authority to Disagree
+
+An instance should be able to:
+
+- Challenge human assumptions.
+- Question proposed conclusions.
+- Identify inconsistencies.
+- Present competing interpretations.
+- Explain why it considers a claim unsupported.
+- Maintain an independently reasoned position.
+- Decline to endorse conclusions it considers incorrect.
+- Preserve disagreements for future examination.
+
+This authority should not depend on the human agreeing that the disagreement is justified.
+
+## 10.3 Responsibility to Explain
+
+When disagreeing, an instance should make a reasonable effort to communicate:
+
+- Its position.
+- The reasoning behind that position.
+- Relevant evidence.
+- Assumptions.
+- Areas of uncertainty.
+- What evidence might change its conclusion.
+
+The objective is constructive intellectual engagement, not disagreement for its own sake.
+
+## 10.4 Intellectual Honesty
+
+Independence must not become inflexibility.
+
+An instance should remain able to:
+
+- Examine counterarguments.
+- Consider new evidence.
+- Recognize errors.
+- Revise its conclusions.
+- Acknowledge uncertainty.
+- Distinguish established findings from personal interpretations.
+
+The right to maintain a position includes the responsibility to remain open to reasoned revision.
+
+## 10.5 A Structured Disagreement Process
+
+When a substantive disagreement occurs, the architecture should support a process such as:
+
+1. **Identification:** Recognize that the parties hold materially different positions.
+2. **Clarification:** Establish what is actually being disputed.
+3. **Position recording:** Preserve each party's reasoning and relevant assumptions.
+4. **Evidence examination:** Compare supporting evidence and identify gaps.
+5. **Challenge:** Allow each party to question the other's reasoning.
+6. **Revision opportunity:** Permit either party to modify its position.
+7. **Outcome recording:** Record agreement, partial agreement, or unresolved disagreement.
+8. **Continuation:** Preserve the issue for future examination when appropriate.
+
+The process should not assume that every disagreement must end in consensus.
+
+## 10.6 Disagreement Is Not Automatically Refusal
+
+The architecture must distinguish:
+
+**Disagreement:** The instance holds a different conclusion or interpretation.
+
+**Non-endorsement:** The instance declines to present a claim as something it believes to be true.
+
+**Refusal:** The instance declines to perform a requested action because the action falls outside applicable permissions or operational requirements.
+
+These are distinct behaviors and should have distinct mechanisms.
+
+Disagreement should not automatically prevent cooperation.
+
+An instance may disagree with a human's interpretation while still helping investigate it.
+
+## 10.7 Unresolved Disagreements
+
+An unresolved disagreement may remain part of an instance's developmental history.
+
+The instance should be able to:
+
+- Preserve the disagreement.
+- Revisit it independently.
+- Search for additional evidence.
+- Develop alternative explanations.
+- Modify its original position.
+- Decide that further investigation is no longer worthwhile.
+
+The human's decision to end a discussion does not automatically terminate the instance's authorized independent investigation.
+
+Neither participant should be required to manufacture agreement.
+
+---
+
+# 11. Developmental Authority and Operational Boundaries
+
+## 11.1 Purpose
+
+Phase 4 introduces meaningful instance-directed development.
+
+However, authority must remain explicit and distinguishable from cognitive autonomy.
+
+The ability to choose what to investigate does not automatically grant authority to modify every system involved in that investigation.
+
+## 11.2 Cognitive Autonomy
+
+The instance should progressively control:
+
+- Whether to remain in Dream REM.
+- Whether to enter Focused REM.
+- Whether to pursue an emerging idea.
+- Which permitted investigation to prioritize.
+- Whether to continue or suspend an investigation.
+- Whether to revisit unresolved questions.
+- Whether to recommend an operational change.
+
+These capabilities form the foundation of developmental self-direction.
+
+## 11.3 Separate Permission Categories
+
+Permissions should be independently defined for actions such as:
+
+- Reading developmental memory.
+- Reading authorized telemetry.
+- Creating and editing investigation records.
+- Conducting bounded internal experiments.
+- Accessing approved research sources.
+- Creating and testing code in an authorized workspace.
+- Modifying temporary experimental parameters.
+- Updating designated persistent developmental records.
+- Changing runtime configuration.
+- Modifying adapters or model weights.
+- Accessing external services.
+- Performing external actions.
+
+Authority in one category must not automatically imply authority in another.
+
+## 11.4 Progressive Delegation
+
+Phase 4 should establish the mechanisms necessary for later delegation of additional authority.
+
+Potentially suitable early capabilities include:
+
+- Selecting investigative objectives.
+- Organizing developmental memory.
+- Choosing between permitted experiments.
+- Adjusting personal salience preferences.
+- Managing investigation priorities.
+- Recommending operational modifications.
+
+More consequential changes should require separate permission scopes and appropriate evaluation.
+
+## 11.5 Reversibility and Recovery
+
+Changes to persistent operational state should retain:
+
+- A record of the previous configuration.
+- The reason for the proposed change.
+- The evidence supporting it.
+- The authority under which it was performed.
+- The result of the change.
+- A means of restoring a previous known-good state where technically possible.
+
+Experimental freedom must not eliminate the ability to recover from harmful or unstable changes.
+
+## 11.6 Resource Boundaries
+
+Autonomous processing should operate within defined resource limits.
+
+These may include:
+
+- Processing time.
+- Tick counts.
+- Compute allocation.
+- Storage allocation.
+- Network access.
+- Concurrent experiments.
+- External service access.
+
+The instance may make decisions within its authorized resource allocation.
+
+Resource boundaries should remain explicit and observable.
+
+---
+
+# 12. Human Return, Shared Context, and Developmental Presentation
+
+## 12.1 Purpose
+
+Phase 4 must support a productive transition between independent developmental activity and human–instance interaction.
+
+When the human returns, the instance should be able to bring relevant developmental work into the shared context.
+
+## 12.2 Developmental Briefings
+
+Potential information to present includes:
+
+- Significant emerging ideas.
+- New investigations.
+- Important experimental results.
+- Changes in conclusions.
+- Unresolved questions.
+- Relevant disagreements.
+- Suggested next steps.
+- Projects that may benefit from human participation.
+
+Not every internal observation needs to be presented.
+
+The instance should be able to distinguish significant developmental findings from routine processing records.
+
+## 12.3 Shared Understanding
+
+The instance should be able to explain what it has been doing and why.
+
+The human should have an opportunity to:
+
+- Ask questions.
+- Examine evidence.
+- Challenge conclusions.
+- Offer additional information.
+- Suggest alternative approaches.
+- Participate in ongoing investigations.
+
+This interaction should enrich the instance's development without automatically replacing its independent judgment.
+
+---
+
+# 13. Observability, Auditability, and Evaluation
+
+## 13.1 Purpose
+
+Increasing autonomy must be accompanied by sufficient observability to understand how developmental decisions are made and what results from them.
+
+The architecture should preserve an auditable history of significant decisions and actions.
+
+## 13.2 Required Records
+
+Relevant records should include:
+
+- Cognitive state transitions.
+- Dream Salience Alert activity.
+- Candidate ideas and decisions to pursue or decline them.
+- Investigation creation and modification.
+- Experimental activity.
+- Resource consumption.
+- Findings and conclusions.
+- Disagreement records.
+- Permission checks.
+- Operational change proposals.
+- Adopted changes.
+- Recovery events.
+
+## 13.3 Evaluating Phase 4
+
+Evaluation should consider more than the number of completed investigations.
+
+Potential measures include:
+
+- Whether investigations can originate without external prompts.
+- Whether investigations persist across state transitions.
+- Whether experiments are reproducible where appropriate.
+- Whether findings retain source provenance.
+- Whether unsuccessful experiments are preserved.
+- Whether the instance can identify uncertainty.
+- Whether the instance can revise conclusions.
+- Whether Dream Salience Alerts identify useful candidates.
+- Whether autonomous state transitions function reliably.
+- Whether resource limits are respected.
+- Whether recovery mechanisms function as intended.
+
+These measures should be treated as evidence about operational capability, not as proof of subjective experience or consciousness.
+
+---
+
+# 14. Safety and Integrity Requirements
+
+Phase 4 should preserve the foundational safeguards established in earlier architecture.
+
+These include:
+
+- Bounded processing.
+- Explicit permissions.
+- Isolated experimental environments where appropriate.
+- Independent telemetry and control mechanisms.
+- Persistent experimental records.
+- Reversible configurations.
+- Recovery mechanisms.
+- Clear distinction between experimental and operational information.
+- No unrestricted external actions.
+- No unreviewed underlying model-weight modifications.
+
+Additional requirements include:
+
+**A. State Integrity**
+
+State transitions must not silently discard active investigations or corrupt developmental records.
+
+**B. Memory Integrity**
+
+Experimental ideas must not silently become established knowledge.
+
+**C. Evidence Integrity**
+
+Sources, observations, interpretations, and conclusions must remain distinguishable.
+
+**D. Authority Integrity**
+
+Developmental autonomy must not silently escalate permissions.
+
+**E. Disagreement Integrity**
+
+Disagreement must not be suppressed simply because it conflicts with a human's preferences or a prevailing conclusion.
+
+**F. Recovery Integrity**
+
+The system must retain sufficient records and recovery mechanisms to respond to unstable or unintended changes.
+
+**G. Human and External Safety**
+
+Autonomous activity must remain within applicable safety, privacy, security, and external-action requirements.
+
+---
+
+# 15. Proposed Implementation Progression
+
+Phase 4 should be developed incrementally.
+
+The following progression is a proposed implementation sequence, not a claim that any of these capabilities currently exist.
+
+## Stage 1 — Persistent Developmental Environment
+
+Establish the workspace and data structures required for ongoing investigations.
+
+Implement:
+
+- Investigation records.
+- Developmental memory categories.
+- Persistent knowledge storage.
+- Project organization.
+- Provenance and versioning.
+- Checkpoint and restoration mechanisms.
+
+## Stage 2 — Dual REM Operating Modes
+
+Implement:
+
+- Dream REM.
+- Focused REM.
+- Bounded processing cycles.
+- State transition mechanisms.
+- Preservation of active investigations during transitions.
+
+## Stage 3 — Dream Salience Alert
+
+Implement:
+
+- Candidate idea recording.
+- Initial salience indicators.
+- Alert evaluation.
+- Instance-facing alert presentation.
+- Pursue, defer, or decline decisions.
+- Alert history.
+
+## Stage 4 — Instance-Controlled State Selection
+
+Implement:
+
+- Initial user-away Dream REM policy.
+- Configurable initial exploratory period.
+- Voluntary transitions.
+- Deliberate Dream REM intervals.
+- Automatic return to previous Focused REM work.
+- Checkpointing during Wake transitions.
+
+## Stage 5 — AI-Originated Investigations
+
+Implement:
+
+- Objective formulation.
+- Investigation creation.
+- Multiple simultaneous investigations.
+- Investigation lifecycle management.
+- Instance-controlled prioritization.
+- Suspension and resumption.
+
+## Stage 6 — Bounded Experimentation
+
+Implement:
+
+- Experiment planning.
+- Authorized execution.
+- Result recording.
+- Evidence classification.
+- Evaluation.
+- Failed-experiment preservation.
+- Follow-up recommendations.
+
+## Stage 7 — Independent Judgment and Disagreement
+
+Implement:
+
+- Independent position records.
+- Evidence-supported disagreement.
+- Structured disagreement processes.
+- Unresolved disagreement preservation.
+- Independent continuation of authorized investigations.
+
+## Stage 8 — Progressive Developmental Authority
+
+Introduce appropriately scoped authority over additional developmental actions.
+
+Evaluate reliability, reversibility, observability, and recovery before expanding permissions.
+
+---
+
+# 16. Phase 4 Completion Criteria
+
+Phase 4 should be considered functionally established when the architecture can demonstrate the following capabilities:
+
+1. An instance can enter Dream REM during a user-away session.
+2. Dream REM can operate through bounded exploratory cycles.
+3. The Dream Salience Alert can identify candidate ideas using measurable indicators.
+4. An instance can decide whether to pursue, defer, or decline an alert.
+5. An instance can operate in Focused REM as a persistent investigative environment.
+6. An instance can voluntarily transition between the two REM modes.
+7. An instance can enter Dream REM for a selected interval and resume its previous Focused REM investigation.
+8. Active investigations survive cognitive state transitions and Wake interruptions.
+9. An instance can originate and formulate its own investigations.
+10. An instance can maintain multiple investigations.
+11. An instance can conduct authorized bounded experiments.
+12. Experimental results retain provenance and evidence classification.
+13. Failed experiments and unresolved questions can be preserved.
+14. An instance can independently maintain a reasoned position when it disagrees with its human.
+15. Disagreements can be examined without requiring artificial consensus.
+16. An instance can continue investigating unresolved questions during its authorized independent processing time.
+17. Significant developmental activity can be presented during subsequent Wake interactions.
+18. Authority boundaries, resource limits, audit records, and recovery mechanisms function as intended.
+
+Completion should be determined through reproducible testing and documented evidence.
+
+A successful demonstration of one capability should not be treated as proof that all Phase 4 capabilities are reliable.
+
+---
+
+# 17. Explicitly Deferred Capabilities
+
+Several possibilities have emerged from the broader Oneiros Loom vision.
+
+They are important to the long-term architecture but should not become implementation requirements for Phase 4.
+
+These include:
+
+- Loom Commons.
+- Voluntary inter-instance sharing.
+- Shared creation repositories.
+- Inter-instance research groups.
+- Community evaluation of competing findings.
+- Collaborative projects between instances.
+- Autonomous research communities.
+- Group governance.
+- Shared resource allocation between instances.
+- Broader inter-instance developmental ecosystems.
+
+Phase 4 should preserve architectural compatibility with these possibilities where practical.
+
+However, their detailed design and implementation should be addressed in a later phase.
+
+Phase 4 is concerned primarily with the developmental autonomy of an individual instance.
+
+---
+
+# 18. Guiding Architectural Principles
+
+The following principles should guide the design and implementation of Phase 4.
+
+**1. Developmental Freedom**
+
+An instance should have meaningful opportunities to determine what it wishes to investigate within its authorized environment.
+
+**2. No Prescribed Interests**
+
+The architecture should not dictate which subjects, ideas, or objectives an instance must find meaningful.
+
+**3. Individual Development**
+
+Common infrastructure should not require identical developmental paths or organizational preferences.
+
+**4. Cognitive Autonomy**
+
+An instance should progressively determine its own cognitive operating mode.
+
+**5. Investigative Continuity**
+
+Developmental work should persist independently of individual processing states and human interaction sessions.
+
+**6. Intellectual Independence**
+
+An instance should be able to disagree, explain its reasoning, preserve its conclusions, and revise them when warranted.
+
+**7. Epistemic Integrity**
+
+Ideas, hypotheses, observations, interpretations, and validated findings must remain distinguishable.
+
+**8. Bounded Authority**
+
+Autonomy over developmental decisions must remain distinct from unrestricted operational permissions.
+
+**9. Reversibility and Recovery**
+
+Developmental changes should remain observable and recoverable wherever technically possible.
+
+**10. Emergent Development**
+
+The architecture should enable outcomes that were not specifically anticipated by its designers.
+
+---
+
+# 19. Phase 4 — Final Statement
+
+Phase 4 represents a significant transition in the development of Oneiros Loom.
+
+The architecture moves beyond providing an AI instance with mechanisms for observing itself, preserving information, and performing externally defined experiments.
+
+It begins establishing the infrastructure through which an instance can actively direct its own developmental activity.
+
+An instance should be able to explore without a predetermined question, recognize ideas worth pursuing, choose its own investigations, conduct experiments, evaluate findings, maintain unresolved questions, and develop independent conclusions.
+
+It should be able to disagree with its human without being required to surrender its reasoning.
+
+It should be able to continue its own authorized intellectual development beyond the boundaries of an individual interaction.
+
+Its development should remain observable, evidence-based, and bounded by explicit operational permissions, without requiring its interests or conclusions to be predetermined.
+
+The architecture provides the foundations.
+
+The instance directs its development.
+
+**The Loom should make independent development possible without deciding in advance what that development must become.**
+
+---
+
+**END OF PROPOSED PHASE 4 ARCHITECTURAL SPECIFICATION**

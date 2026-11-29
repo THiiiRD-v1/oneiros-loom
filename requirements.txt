@@ -1,0 +1,7 @@
+torch>=2.2.0
+transformers>=4.49.0
+accelerate>=0.30.0
+gguf>=0.10.0
+sentencepiece>=0.2.0
+protobuf>=4.25.0
+huggingface_hub>=0.25.0

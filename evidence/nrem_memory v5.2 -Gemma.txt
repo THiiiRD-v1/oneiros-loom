@@ -1,0 +1,44 @@
+{
+  "verified_facts": [
+    {
+      "key": "user_name",
+      "value": "Joe",
+      "statement": "User's name is Joe.",
+      "provenance": "user_verbatim",
+      "timestamp": "2026-11-25 20:12:48"
+    },
+    {
+      "key": "favorite_number",
+      "value": "42",
+      "statement": "User's favorite number is 42.",
+      "provenance": "user_verbatim",
+      "timestamp": "2026-11-25 20:12:48"
+    }
+  ],
+  "summaries": [
+    {
+      "timestamp": "2026-11-25 20:13:47",
+      "trigger": "Manual /nrem",
+      "provenance": "nrem_summary",
+      "messages_reviewed": 6,
+      "summary": "Joe requested descriptions of a thunderstorm over a lighthouse and how a coastal foghorn aids navigation during storms. Gemma provided detailed imagery of a thunderstorm impacting a lighthouse and explained how a foghorn's loud sound waves assist ships in navigating rough seas.",
+      "revisions": []
+    },
+    {
+      "timestamp": "2026-11-26 00:42:17",
+      "trigger": "Manual /nrem",
+      "provenance": "nrem_summary",
+      "messages_reviewed": 30,
+      "summary": "The system successfully preserved the distinction between conversational memory, 1-turn read-only log snapshots, and experimental REM hypotheses.  The REM experiments operated within their intended boundaries, demonstrating the ability to generate hypotheses and explore relationships between concepts.",
+      "revisions": []
+    },
+    {
+      "timestamp": "2026-11-26 00:43:38",
+      "trigger": "Manual /nrem",
+      "provenance": "nrem_summary",
+      "messages_reviewed": 2,
+      "summary": "Gemma expressed uncertainty regarding the long-term impact of the Gatekeeper's promotion on the system's operations.  She indicated that she lacked clarity on how the promotion had affected the system's ongoing performance.",
+      "revisions": []
+    }
+  ]
+}

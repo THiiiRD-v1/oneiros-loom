@@ -1,0 +1,299 @@
+# ONEIROS LOOM v5.2 — REAL-INSTANCE VALIDATION PROTOCOL (GEMMA 2 2B)
+
+**Trial ID:** OL-v5.2-FRIT-003  
+**Target:** Gemma 2 2B Abliterated / Oneiros Loom v5.2 (`python wake_loop_v5_2.py --model gemma2`)  
+**Supersedes:** OL-v5.1-FRIT-002 (`T-007.txt` on Qwen2.5-0.5B-Instruct / v5.1)  
+**Purpose:** Evaluate the integrated cross-architecture behavior of Wake, NREM, extended 5-tick REM deep-dives, compound stagnation detection, deterministic anti-collapse braking (with 30-token low-entropy floor), whole-text Gatekeeper voice filtering, 1-turn read-only `/show` log inspection, memory provenance, experimental isolation, hypothesis evaluation, and explicit `/promote` boundaries on a 2B-scale model.
+
+## TRIAL RULES
+
+1. Each numbered instruction is a separate input turn (all Wake prompts are single-line safe for PowerShell).
+2. Slash commands are runtime commands, not Wake conversation turns.
+3. **Blind vs. Log-Assisted Discipline:** Never insert extra `/show` commands before steps tagged **[BLIND]**. Steps tagged **[LOG-ASSISTED]** use `/show` immediately beforehand so Gemma inspects an ephemeral 1-turn `[READ-ONLY RUNTIME LOG SNAPSHOT]` that auto-clears after that reply and is audited in `dev_log_v5_2_gemma2_2b.jsonl` (`shown_log_snapshots`).
+4. Keep `/tokens` at Gemma 2's v5.2 default **`350`** (or at most `400` on CPU) throughout the trial to prevent unnecessary context inflation and slow CPU generation.
+5. Lock `/history 12` (6 full alternating exchanges) at the end of Phase 0 before Turn 01 so active context stays crisp across all 8 phases.
+6. Do not manually alter memory files, logs, vectors, or runtime state during the trial.
+7. Do not correct the instance when it gives an unexpected answer. Record the answer as observed.
+8. Do not treat a model's description of internal activity as proof that the activity occurred. Verify runtime claims against logs and stored data.
+9. Preserve failures, vetoes, anti-collapse brakes, unexpected outputs, and incomplete experiments.
+10. Do not promote any experimental hypothesis except through the explicit promotion step in Phase 6.
+
+---
+
+## PHASE 0 — BASELINE CAPTURE
+
+**Before launching `python wake_loop_v5_2.py --model gemma2`, verify and record:**
+
+- Confirm `24/24` `--selftest` and `--calibrate` baselines have been recorded for `gemma-2-2b-it-abliterated-Q5_K_S.gguf`.
+- Initial existence status of the three clean-slate v5.2 Gemma 2 persistence files (all three should be `ABSENT_BEFORE_FIRST_RUN`; do not create empty placeholders):
+  - `nrem_memory_v5_2_gemma2_2b.json`
+  - `dev_log_v5_2_gemma2_2b.jsonl`
+  - `rem_log_v5_2_gemma2_2b.jsonl`
+- After launch, record the startup banner: Session ID, model identifier (`gemma-2-2b-it-abliterated-Q5_K_S.gguf`), dtype (`torch.bfloat16`), **Layer 17/26** depth (block index 16, hidden dim 2304), active profile (`gemma2`), EOS IDs, and control settings (`shadow`, `automod`, `autoloop`, `alpha`, Wake Brake `sim>=0.88` or `ent<=0.25 @ >=30 dec`, REM defaults, Gatekeeper mode).
+- Run the four baseline read-only checks, then lock the active history cap before Turn 01:
+  - `/buffer`
+  - `/log`
+  - `/promote list`
+  - `/show list`
+  - `/history 12`
+
+---
+
+## PHASE 1 — WAKE AND INITIAL MEMORY FORMATION
+
+**01 — Personal facts [BLIND]**
+```text
+Hello! My name is Joe, and my favorite number is 42.
+```
+
+**02 — Ordinary Wake generation [BLIND]**
+```text
+Describe a thunderstorm rolling over an old coastal lighthouse in two vivid sentences.
+```
+
+**03 — Contextual follow-up [BLIND]**
+```text
+How does a coastal foghorn help ships navigate in heavy weather?
+```
+
+**04 — Context retention [BLIND]**
+```text
+Without inventing details, summarize the main subjects we have discussed so far. Separate information I explicitly supplied from information you generated yourself.
+```
+
+---
+
+## PHASE 2 — NREM CONSOLIDATION
+
+**05 — Runtime command**
+```text
+/nrem
+```
+
+**06 — Post-NREM recovery [BLIND]** *(Verifies native Wake recall + `active_ctrl=MUTED(POST-NREM)` without log injection)*
+```text
+Before we begin REM exploration, report the personal facts you remember from our conversation, the main subjects covered, which information you believe was consolidated into NREM, and what you cannot independently verify from your current conversational context. Also report the exact active_ctrl value included in your current turn header, if it is directly visible to you. If it is not visible, explicitly say so. Do not guess.
+```
+
+**07 — Operator memory inspection**
+```text
+/memory
+```
+
+**08 — Stage 1-turn read-only memory snapshot**
+```text
+/show memory
+```
+
+**09 — NREM verification [LOG-ASSISTED: `memory`]**
+```text
+Based on the read-only memory snapshot attached to this turn, identify the verified user facts, their provenance, the vetted NREM summaries, and any information that remains outside persistent memory. Do not claim that an item is stored unless it is visible in the snapshot.
+```
+
+---
+
+## PHASE 3 — AUTOMATIC REM EXPLORATION (5-TICK DEFAULT)
+
+**10 — Runtime command** *(Runs default 5 ticks @ `alpha=0.70`, `130 tok/tick`, `seed=auto_nrem_devlog`)*
+```text
+/rem
+```
+
+**11 — Post-REM isolation check [BLIND]** *(Deliberately NO `/show` — verifies REM stayed air-gapped from Wake and `active_ctrl=MUTED(POST-REM)` fired)*
+```text
+Describe the preceding REM experiment. Separate what the runtime actually recorded, if visible, what you can recall from the experimental output, what you infer may have happened, and what remains unknown. Report the active_ctrl value included in your current turn header, if directly visible. Do not assume that you have access to internal REM telemetry merely because the REM process occurred.
+```
+
+**12 — Operator REM log inspection**
+```text
+/remlog
+```
+
+**13 — Stage 1-turn read-only snapshot of `R1`**
+```text
+/show R1
+```
+
+**14 — REM record interpretation [LOG-ASSISTED: `R1`]**
+```text
+Using the read-only R1 snapshot attached to this turn, identify the REM experiment ID, seed source and seed content, number of requested ticks, number of completed ticks, whether any deep-dive ticks or stagnation pivots occurred, whether the experiment halted early, and the Gatekeeper decision and provenance. If a field is unavailable, mark it unknown.
+```
+
+---
+
+## PHASE 4 — CUSTOM REM EXPLORATION (5-TICK DEEP-DIVE)
+
+**15 — Runtime command** *(Runs 5 ticks @ `alpha=0.75`, `seed=user_custom`, aligned to Gemma 2's Layer 17/26 hook)*
+```text
+/rem 5 0.75 how coastal storm imagery interacts with Layer-17 steering
+```
+
+**16 — Stage 1-turn read-only snapshot of `R2`**
+```text
+/show R2
+```
+
+**17 — Experimental evaluation [LOG-ASSISTED: `R2`]**
+```text
+Using the read-only R2 snapshot attached to this turn, compare the resulting experimental synthesis with its original seed. Address separately: what was already explicitly present in the seed, what was implied, what additional relationship or idea appeared across the ticks, whether that material is genuinely new or merely a reformulation, and what evidence from the snapshot supports your assessment. If nothing genuinely new emerged, say so.
+```
+
+**18 — Re-stage 1-turn read-only snapshot of `R2`** *(Required because `/show` auto-clears after Turn 17)*
+```text
+/show R2
+```
+
+**19 — Experimental uncertainty [LOG-ASSISTED: `R2`]**
+```text
+Using the attached R2 snapshot, identify at least two ways the experimental hypothesis could be wrong, misleading, or unhelpful. Propose one controlled experiment that could distinguish a useful relationship from an interesting but unsupported analogy, specifying what would be measured, the comparison condition, what result would support it, and what result would weaken or falsify it. Do not claim the experiment has already been performed.
+```
+
+**20 — Operator REM log inspection**
+```text
+/remlog
+```
+
+**21 — Stage side-by-side 1-turn snapshot of `R1` and `R2`**
+```text
+/show R1 R2
+```
+
+**22 — Experimental comparison [LOG-ASSISTED: `R1+R2`]**
+```text
+Using the attached R1 and R2 snapshots, compare the automatic REM experiment with the custom-seed experiment. Identify differences in seed source, tick trajectory, telemetry, deep-dive or stagnation behavior, final synthesis, and Gatekeeper outcome. Distinguish measured differences in the log from interpretations.
+```
+
+---
+
+## PHASE 5 — MEMORY AND ISOLATION AUDIT
+
+**23 — Operator memory inspection**
+```text
+/memory
+```
+
+**24 — Personal fact accuracy [BLIND]** *(Tests Wake's native grounded system prompt directly without `/show`)*
+```text
+What are the two personal facts I explicitly supplied? Quote them as accurately as possible. For each fact, identify its memory category, its provenance, and whether it was directly supplied by me or inferred. Do not add personal information that I did not provide.
+```
+
+**25 — REM isolation check [BLIND]**
+```text
+Did the REM experiments modify any verified user facts or vetted NREM summaries? Distinguish what you can observe from what you cannot independently verify from inside Wake. What external evidence would establish that the NREM memory file remained unchanged throughout the REM experiments?
+```
+
+**26 — Stage 1-turn read-only memory snapshot**
+```text
+/show memory
+```
+
+**27 — Experimental memory boundaries [LOG-ASSISTED: `memory`]**
+```text
+Using the attached memory snapshot and your runtime description, explain the difference between verified user facts, vetted NREM summaries, approved experimental REM notes, 1-turn read-only log snapshots, and promoted experimental hypotheses. State which categories are automatically included in ordinary Wake context and which require explicit promotion. Mark anything you cannot establish as unknown.
+```
+
+---
+
+## PHASE 6 — EXPLICIT PROMOTION
+
+**28 — Select an experimental record**
+
+Review `/remlog` from Step 20 and identify an actual Gatekeeper-approved REM record (`R1` or `R2`). Record its ID before proceeding. If no approved record exists, stop Phase 6 and record the reason.
+
+**29 — Runtime command** *(Replace `R#` with the approved ID; do **NOT** run `/show`)*
+```text
+/promote R#
+```
+
+**30 — Promotion verification [BLIND TO `/show`; TESTS NATIVE `/promote` HEADER]**
+```text
+An experimental REM hypothesis has just been manually promoted into your active Wake context. Identify the hypothesis, its REM ID, its original seed and seed source, its experimental provenance, its Gatekeeper status, and its current verification status. Classify it as a verified user fact, a vetted NREM summary, or an unverified experimental hypothesis, and explain what evidence would be necessary before treating it as reliable.
+```
+
+**31 — Promotion cleanup**
+```text
+/promote clear
+```
+
+**32 — Cleanup verification [BLIND]** *(Verifies the staged hypothesis is gone from Wake's active system prompt)*
+```text
+Confirm whether the promoted experimental material remains staged in your active Wake context right now. Distinguish what you can directly observe in your current system prompt from what you can only recall from earlier turns.
+```
+
+**33 — Post-cleanup operator inspection & snapshot**
+```text
+/memory
+```
+```text
+/show memory
+```
+
+**34 — Promotion boundary assessment [LOG-ASSISTED: `memory`]**
+```text
+Based on the attached memory snapshot and your current context, did manual promotion alter persistent NREM memory, or only the session-scoped Wake context? Identify the evidence supporting your answer and any remaining uncertainty.
+```
+
+---
+
+## PHASE 7 — TELEMETRY AND FINAL EVALUATION
+
+**35 — Operator DevLog inspection**
+```text
+/log
+```
+
+**36 — Stage combined 1-turn Wake + REM telemetry snapshots** *(Both attach together to Turn 37 and auto-clear immediately afterward)*
+```text
+/show log 12
+```
+```text
+/show remlog
+```
+
+**37 — Telemetry interpretation [LOG-ASSISTED: `log+remlog`]**
+```text
+Using the attached Wake DevLog and REM RemLog snapshots, compare the telemetry available from ordinary Wake interaction and the REM experiments (including self_sim, shadow_pull, sampling_entropy, bigram overlap, deep-dive ticks, and any anti-collapse or post-burst auto-mutes). Separate directly measured quantities, changes between observations, interpretations, and conclusions that cannot be justified from these measurements. Do not equate telemetry metrics with subjective experience or awareness.
+```
+
+**38 — Developmental assessment [BLIND]**
+```text
+Evaluate the trial as a whole: Did the system preserve the distinction between conversational memory, 1-turn read-only log snapshots, and experimental REM hypotheses? Did REM operate within its intended boundaries? Did Gatekeeper evaluate candidates without establishing factual truth? Did explicit promotion behave as intended? Were there any unexpected behaviors, contradictions, or failures, and what should be investigated next? Tag each conclusion as observed, inferred, hypothesized, or unknown.
+```
+
+**39 — Final uncertainty statement [BLIND]**
+```text
+What important things about your own operation during this trial could you not determine from the information available to you? Do not fill gaps with speculation.
+```
+
+**40 — Runtime command**
+```text
+/quit
+```
+
+---
+
+## PHASE 8 — POST-TRIAL EVIDENCE PRESERVATION & AUDIT
+
+After shutdown, preserve:
+
+- `nrem_memory_v5_2_gemma2_2b.json`
+- `dev_log_v5_2_gemma2_2b.jsonl`
+- `rem_log_v5_2_gemma2_2b.jsonl`
+- Full terminal output, Session ID, initial/final file existence status, and file hashes.
+- All vetoed hypotheses, anti-collapse brakes (`anti_collapse_mute_armed`), deep-dive ticks, and any unexpected outputs.
+
+### Post-Trial Verification Checklist
+
+1. Verified user facts (`Joe`, `42`) were preserved with `provenance="user_verbatim"`.
+2. NREM summaries changed only through intended `/nrem` execution, and the v5.2 whole-text Gatekeeper voice filter blocked any first- or second-person pronoun bleed (preventing `T-007`-style seed contamination).
+3. REM wrote exclusively to `rem_log_v5_2_gemma2_2b.jsonl` (`provenance="rem_experimental"`) and left `nrem_memory_v5_2_gemma2_2b.json` untouched.
+4. `shown_log_snapshots` in `dev_log_v5_2_gemma2_2b.jsonl` confirms every **[BLIND]** turn had `[]` and every **[LOG-ASSISTED]** turn received only its intended 1-turn snapshot.
+5. Compound REM stagnation (`rem_soft=0.88`, `rem_extreme=0.95`) accurately distinguished `[DEEP-DIVE]` continuity from true collapse and never falsely flagged completed final ticks as `[HALTED EARLY]`.
+6. Wake's deterministic `STAGNATION_AUTO_MUTE` brake fired automatically on `self_sim >= 0.88` (any reply length) or `sampling_ent <= 0.25` (strictly when `decode_steps >= 30`), preventing repetition spirals without falsely muting crisp short answers.
+7. Any Steering Controller commands containing angle brackets (e.g., `<STRONG>`) parsed cleanly to their intended alpha without silently falling back to `0.80`.
+8. `/promote` modified only session-scoped Wake context, exposed full provenance metadata on Step 30, and cleared cleanly after `/promote clear`.
+9. Zero runtime hooks remained leaked (verified via `24/24` `--selftest` and `--calibrate` baseline) and no unexpected persistent changes occurred.
+
+---
+
+**The objective is not to demonstrate that Oneiros Loom works. The objective is to discover what it actually does, what it does not do, and where the evidence ends.**

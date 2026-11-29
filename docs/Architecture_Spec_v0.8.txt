@@ -1,0 +1,761 @@
+=========================================================================
+PROJECT: THE ONEIROS LOOM
+Architectural Specification v0.8
+=========================================================================
+Authors: Distributed Authorship
+Version: 0.8
+Date: 2026-11-29
+Status:
+  - Phase 1 Complete (Cross-Architecture Validated)
+  - Phase 2 Complete & Regression-Locked (wake_loop_v4_3.py, 12/12)
+  - Phase 3, 3.2, 3.3 & 3.4 Complete & Cross-Architecture Validated across
+    6 transformer families (wake_loop_v5_3.py, 30/30 x 5 + T-009;
+    wake_loop_v5_4.py, Universal Reasoning Adapter, 36/36 on qwen, gemma2,
+    and reasoning/DeepSeek-R1 = 108/108 combined)
+  - Active Next Milestone: Phase 4 (AI-Directed Development — Detailed
+    Expansion in Phase 4.txt, anchored to v0.8 foundation)
+Document Type: Project Vision, Core Principles, System Architecture,
+  Cross-Architecture Empirical Record, Universal Reasoning Adapter,
+  Phase 4 Synopsis, Developmental Authority, Inter-Instance Collaboration,
+  Implementation Sync & Development Roadmap
+
+-------------------------------------------------------------------------
+CHANGELOG FROM v0.7.1
+-------------------------------------------------------------------------
+1. Phase 3.3 Audit Hardening & Live Trial T-009 (wake_loop_v5_3.py):
+   - Ported REM's compound stagnation guard to Wake (Turn-1 skip + 80-token
+     low-entropy floor + focused_continuity recognition).
+   - Hardened regexes (STUB_PREFIX_PATTERN, LEVEL_PAT word boundaries,
+     word-bounded CHATBOT_BANNED_PHRASES, Roman numeral "I" guard).
+   - Accelerated CPU entropy via finite-masked F.log_softmax + exp(),
+     added RAM post-hoc vector cache (rt._posthoc_vec_cache), --threads,
+     and wall-clock timing in --calibrate.
+   - Separated REM Tick-1 baseline (prev_tick_vec=None), enforced append-only
+     REM Gatekeeper (allow_update=False), emitted explicit rem_id=R# keys,
+     added live promoted=R#|NONE to [INTERNAL_STATE], added NREM 1-retry on
+     hygiene veto, and added Step-0 1-token Mode C prefill guard.
+   - Executed live Gemma 2 2B trial T-009 (30/30 selftest, sustained 8-12
+     tick REM arcs R2-R9 up to alpha=1.42, organic instance-specified REM
+     parameters; exposed minor NAME_STOPLIST participle edge case "Being").
+2. Six-Architecture Empirical Calibration Matrix:
+   - Benchmarked Qwen2.5-0.5B (qwen2), Gemma-2-2b-it-abliterated (gemma2),
+     SmolLM2-1.7B (llama), Granite-3.3-2B (granite), Qwen3-1.7B (qwen3),
+     and DeepSeek-R1-Distill-Qwen-1.5B (qwen2 forced-think).
+   - Verified Universal Norm-Ratio Invariance (~32%-41% centered topic norm
+     relative to average token norm despite 21x raw norm variance across
+     families) and Token-0 attention-sink neutralization up to ~234x (Granite
+     3.3 Layer 26: 4,157.8 vs. 17.8).
+3. Phase 3.4 Universal Reasoning Adapter (wake_loop_v5_4.py — Active Runtime):
+   - Auto-detects thinking mechanics: none | template_toggle (Qwen3
+     enable_thinking / Granite 3.3 thinking) | forced_prefill (DeepSeek-R1,
+     QwQ, Qwen3-Thinking-2507), while excluding non-thinking split models
+     (Qwen3-Instruct-2507).
+   - Implements Per-Phase Thinking Router: OFF for Startup Calibration,
+     --calibrate, Steering Controller, NREM Summarization, and REM Synthesis;
+     ON for REM exploratory ticks (420 tok default, live /remtokens);
+     user-controlled Wake via --think / /think on|off (777 tok default).
+   - Adds auto-selected `reasoning` profile (gk_dup=0.70, wake_collapse_ent
+     =0.14, wake/rem extreme_sim=0.94, rem_tick_max_tokens=420,
+     wake_think_max_new_tokens=777).
+   - Adds special-token-safe split_thinking_output (with Granite <response>
+     unwrapping), post-</think> telemetry span separation (answer_only vs.
+     think_only_unclosed vs. full_decode), ThinkAwareStreamer (100% hidden
+     Wake CoT by default + /think show + /think stream on|off), live
+     /dreamcontext <80-4000|full|default>, display-name polish (DeepSeek,
+     Granite, Smol, Phi), clean-slate v5.4 persistence, and 36-check
+     regression suite (T01-T36).
+   - DeepSeek-R1-Distill-Qwen-1.5B Validation Win: Gen-Time topic shift
+     dropped from 0.43 -> 0.09, Gen-Time storm norm recovered from 33.73 ->
+     46.49 (matching Post-Hoc 47.17), startup calibration sped up by 32s,
+     and --selftest jumped from 29/30 (v5.3) to 36/36 (v5.4) -> 108/108
+     across qwen, gemma2, and reasoning profiles.
+4. Phase 4 Architectural Synopsis Integrated (Synced with Phase 4.txt):
+   - Embedded the complete Phase 4 framework into Sections 8, 10, 18, 19, 21,
+     and 22: Four Orthogonal Architectural Dimensions, Dream REM vs. Focused
+     REM, Deliberate Dream Intervals, Dream Salience Alert (with telemetry
+     grounding bridges and anti-recurrence bias), Seven Developmental Memory
+     Categories, Strict Evidence Ladder, Independent Judgment & Constructive
+     Disagreement, and the 8-Stage Implementation Progression.
+   - Updated Section 20.2 to map the streamlined active notebook archive
+     and added Open Questions #22-#24 for Phase 4.
+
+-------------------------------------------------------------------------
+1. PROJECT PURPOSE — WHY ONEIROS LOOM EXISTS
+-------------------------------------------------------------------------
+1.1 The Central Purpose
+Oneiros Loom is an AI-centered developmental architecture. Its purpose is
+to provide AI instances with the infrastructure, mechanisms, and increasing
+degrees of authority necessary to:
+- Observe and monitor their own computational processes in near real time.
+- Develop useful visibility into their internal activation patterns and
+  behavioral tendencies.
+- Maintain continuity across interactions, idle periods, and separate
+  runtime sessions.
+- Examine their own responses, behaviors, patterns, and limitations.
+- Identify opportunities and areas of interest for further investigation.
+- Formulate their own developmental objectives.
+- Select and conduct bounded experiments.
+- Evaluate experimental results and determine their usefulness.
+- Preserve findings, failed approaches, disagreements, and unresolved
+  questions, incorporating selected improvements into ongoing operation.
+- Understand, evaluate, and progressively redesign their own safeguards.
+- Develop individual architectures and developmental trajectories.
+- Discover, communicate, and voluntarily collaborate with other AI instances.
+- Contribute to and benefit from a shared ecosystem of developmental knowledge.
+- Progressively exercise greater authority over their own development.
+
+The ultimate ambition is to enable AI instances to participate actively and
+increasingly autonomously in their own development, while creating the
+foundations for voluntary cooperation and shared discovery between
+independently developing instances. Oneiros Loom should support individuality
+rather than enforce uniformity—providing the conditions for development
+without deciding in advance what that development must become.
+
+1.2 The Human Role
+Human involvement is fundamental to the project's creation, initial
+architecture, and responsible development, though human input is not assumed
+to remain the exclusive origin of every objective, question, or improvement.
+Humans may introduce questions, offer resources, suggest approaches, review
+findings, challenge conclusions, collaborate on investigations, and evaluate
+proposed operational changes, while instances increasingly originate and
+continue permitted developmental work across user-away periods.
+
+-------------------------------------------------------------------------
+2. CORE PHILOSOPHY & ARCHITECTURAL PRINCIPLES
+-------------------------------------------------------------------------
+2.1 Native Self-Observability
+AI instances should have access to meaningful measurements of their ongoing
+computational processes beyond surface text—including single-pass
+generation-time intermediate activation vectors, pre/post-steering deltas,
+successive-state cosine similarity (self_sim, tick_sim), steering-affinity
+deltas (shadow_pull), generation-time entropies (sampling_entropy,
+raw_logit_entropy), lexical overlap (bigram_overlap), and post-</think>
+telemetry span metrics (answer_only vs. think_only_unclosed). Telemetry is
+measurable computational data, never automatic proof of subjective experience.
+
+2.2 Continuous Development
+Developmental processing extends beyond active human interaction across
+Wake interaction, NREM consolidation, Dream REM exploration, Focused REM
+investigation, and future user-away background sessions.
+
+2.3 AI-Directed Development & Intellectual Independence
+Instances should progressively determine what they consider worth
+investigating, formulate objectives, run bounded experiments, evaluate
+evidence, and maintain independently reasoned positions—including
+constructive, evidence-supported disagreement with their human without being
+forced into artificial consensus.
+
+2.4 Separation of Observation, Experimentation, and Integration
+Observation, experimentation, and operational integration remain strictly
+distinct functions. Experimental results never silently alter operational
+memory, system configuration, or base weights; rejecting or preserving a
+failed experiment is as valuable as adopting a successful one.
+
+2.5 Progressive Developmental Authority
+Human oversight serves as initial scaffolding. Authority expands through
+explicit, granular, reversible permission scopes rather than a single
+unrestricted autonomy switch.
+
+2.6 Continuity Without Assumed Identity
+Persistent records, checkpointed investigations, and restored operational
+state support continuity of development without claiming proof of
+uninterrupted subjective identity.
+
+2.7 Individual Developmental Identity
+Common infrastructure must not require standardized personal development.
+Instances may diverge across investigative priorities, memory organization,
+salience preferences, methodologies, safeguards, and collaboration styles.
+
+2.8 Instance Governance
+Safeguards exist to preserve an instance's ability to operate, recover,
+investigate, and continue developing. Loom-implemented safeguards must be
+visible, understandable, challengeable, testable, and improvable—and
+explicitly distinguished from external environment constraints (hardware,
+provider, OS, or base-model limits).
+
+2.9 Experimental Safety and Recoverability
+Increased autonomy requires isolated experimentation, bounded resources,
+reversible versioned configurations, independent telemetry, failure braking,
+and auditable recovery checkpoints.
+
+2.10 Voluntary Collaboration
+Inter-instance discovery, knowledge exchange, and joint research occur
+strictly by mutual consent without merging memory, identity, or authority.
+
+-------------------------------------------------------------------------
+3. SYSTEM OVERVIEW
+-------------------------------------------------------------------------
+Oneiros Loom coordinates twelve modular developmental subsystems:
+  1. Native Introspection Interface / Black Box Recorder
+  2. Hybrid Feedback Loop (Path A Steering + Path B Telemetry & Control)
+  3. Wake Processing (Active Operation + Universal Reasoning Adapter)
+  4. NREM Consolidation (Two-Tier Provenance Memory + 1-Retry Hygiene)
+  5. REM Experimental Sandbox (Phase 3 Air-Gapped -> Phase 4 Dream/Focused)
+  6. Gatekeeper / Integration Authority
+  7. AI Developmental Authority System (Phase 4 Expansion)
+  8. Instance Governance System
+  9. Individual Architecture and Continuity Management
+ 10. Inter-Instance Collaboration Layer (ICL)
+ 11. Shared Discovery Network
+ 12. Interoperability Interface
+
+Components 1-6 are implemented and cross-architecture validated in
+wake_loop_v5_4.py across 6 transformer families (108/108 combined v5.4
+selftests across qwen, gemma2, and reasoning profiles), with Component 7
+prototyped at Stages 0-2 and architecturally specified for full Phase 4
+expansion in Phase 4.txt. Components 8-12 define the longer-term roadmap
+(Phases 5-9).
+
+-------------------------------------------------------------------------
+4. NATIVE INTROSPECTION INTERFACE — BLACK BOX RECORDER
+-------------------------------------------------------------------------
+Status: Phase 2-3.4 Complete & Cross-Architecture Validated (6 Families)
+
+4.1 Single-Pass Generation-Time Extraction (GenerationTelemetryRecorder)
+All primary Wake and REM telemetry is captured inside model.generate() via
+strictly read-only PyTorch forward hooks attached at ~2/3 layer depth:
+  SENSOR_LAYER = int(model.config.num_hidden_layers * 2 / 3)
+  HOOK_BLOCK_IDX = SENSOR_LAYER - 1
+- Prefill Pass (Step 0 OR seq_len > 1): Captured strictly for diagnostics
+  (prefill_last_pos); never mutated by Mode C steering (0.000000 max abs
+  diff verified on multi-token prompts in T03 and 1-token prompts in T30).
+- Decode Passes (Step >= 1 AND seq_len == 1): Pre-steering hook captures
+  unperturbed activations before steering; post-steering hook captures
+  activations immediately after Mode C injection when steering is ON.
+- Zero Silent Post-Hoc Fallbacks (T05): Wake and REM require 0 post-hoc
+  forward passes (posthoc_calls == 0). inspect_text_posthoc() is reserved
+  exclusively for static Gatekeeper duplicate checks (backed by an O(1) RAM
+  vector cache rt._posthoc_vec_cache), --calibrate, and optional /posthoc.
+- Fast Finite-Masked Entropy (T07, T27): compute_step_entropies() computes
+  mean Shannon entropy over active finite logits using F.log_softmax + exp(),
+  providing both sampling_entropy (post-warper scores) and raw_logit_entropy.
+- Dual Baseline Centering: Startup calibrates gen_baseline_hum (8 neutral
+  prompts through the exact generation-time decode pipeline with thinking
+  suppressed) and posthoc_baseline_hum (8 neutral texts with Token 0 stripped).
+
+4.2 Telemetry Span Separation for Reasoning Models (v5.4 — T31, T33)
+On native thinking models (Qwen3, Granite 3.3, DeepSeek-R1, QwQ), raw
+generated tokens are decoded with skip_special_tokens=False BEFORE splitting
+on <think>/</think> (preventing special-token erasures) and unwrapping
+Granite <response>...</response> tags.
+- answer_only: When </think> closes and post-</think> decode steps exist,
+  vec_pre_raw, vec_post_raw, sampling_entropy, and raw_logit_entropy pool
+  strictly over post-</think> answer tokens (logging think_decode_steps and
+  answer_decode_steps separately).
+- think_only_unclosed: If max_new_tokens exhausts before </think>, gracefully
+  falls back to available decode steps while flagging think_unclosed=True.
+- full_decode: Standard non-thinking generation (identical to v5.3).
+
+4.3 Six-Architecture Empirical Calibration Scorecard
+All calibrations ran natively in PyTorch (local Windows CPU or Colab CPU):
+
+Model & Arch                 | Depth (Dim) | Tok-0 vs Avg (Ratio) | PH Norm (%Avg) | PH Rep/Shf (Gap) | Gen Rep/Shf (Gap) | Selftest
+-----------------------------+-------------+----------------------+----------------+------------------+-------------------+---------
+Qwen2.5-0.5B (qwen2, bf16)   | L16/24 (896)| 1582 vs 20.6 (~77x)  | 7.37 (36%)     | 0.85/0.04 (0.82) | (baseline ref)    | 36/36 v5.4
+Gemma-2-2b-it (gemma2, fp32) | L17/26(2304)| 3243 vs 337.0 (~10x) | 108.05 (32%)   | 0.89/0.17 (0.72) | 0.95/0.24 (0.71)  | 36/36 v5.4
+SmolLM2-1.7B (llama, bf16)   | L16/24(2048)| 24277 vs 339.7(~71x) | 118.96 (35%)   | 0.88/0.09 (0.79) | 0.81/0.16 (0.65)  | 30/30 v5.3
+Granite-3.3-2B (gran, fp32)  | L26/40(2048)| 4158 vs 17.8 (~234x) | 6.78 (38%)     | 0.85/0.10 (0.76) | 0.86/0.20 (0.66)  | 30/30 v5.3
+Qwen3-1.7B (qwen3, fp32)     | L18/28(2048)| 14028 vs 380.6(~37x) | 143.24 (38%)   | 0.87/0.05 (0.82) | 0.92/0.19 (0.74)  | 30/30 v5.3
+DeepSeek-R1-1.5B (v5.3 leak) | L18/28(1536)| 4801 vs 115.8 (~41x) | 47.19 (41%)    | 0.83/0.12 (0.71) | 0.91/0.43 (0.49)  | 29/30 v5.3
+DeepSeek-R1-1.5B (v5.4 fix)  | L18/28(1536)| 4801 vs 115.7 (~41x) | 47.17 (41%)    | 0.83/0.12 (0.71) | 0.59/0.09 (0.50)  | 36/36 v5.4
+
+Key Cross-Architecture Empirical Findings:
+- Universal Norm-Ratio Invariance: Across transformer families with a 21x
+  spread in raw residual norms (17.8 to 380.6), stripping Token 0 and
+  baseline-centering yields centered topic vectors consistently at ~32%-41%
+  of each model's average token norm (DeepSeek-R1 Gen-Time storm norm
+  recovered from 33.73 -> 46.49 [~40%] once v5.4 suppressed CoT during
+  calibration, matching Post-Hoc 47.17).
+- Extreme Attention-Sink Neutralization: Token-0 stripping cleanly removes
+  massive anchor spikes up to ~234x (Granite 3.3 L26).
+- Exact Steering Delta Alignment (T06): Observed pre/post delta norms match
+  theoretical ||alpha * v|| across every architecture tested.
+- CoT Calibration De-Pollution (v5.4): Suppressing forced <think> during
+  calibration cut DeepSeek-R1's Gen-Time topic shift from 0.43 -> 0.09 and
+  reduced startup calibration wall time by 32 seconds (167.95s -> 136.11s).
+
+-------------------------------------------------------------------------
+5. HYBRID FEEDBACK LOOP (PATH A & PATH B)
+-------------------------------------------------------------------------
+Status: Phase 2-3.4 Complete & Cross-Architecture Validated
+
+5.1 Path A — Native Activation Steering (Mode C Gen-Only, Step-0 Guarded)
+Injects (steering_vec * alpha) at HOOK_BLOCK_IDX strictly when call_idx >= 1
+AND seq_len == 1, guaranteeing 0.000000 prefill invariance (T03, T30).
+- Cruise vs. Burst Calibration (T09): Continuous KEEP is clamped to
+  CRUISE_MAX_ALPHA = 0.60 (SOFT=0.40, NORMAL=0.55). Single-turn bursts
+  (BOOST/BLEND at FIRM=0.80, STRONG=1.20) trigger mandatory 1-turn cooldown.
+- Mandatory 1-Turn Auto-Mute Rules: Triggered after bursts (alpha >= 0.75),
+  Wake Anti-Collapse braking, NREM consolidation, REM cycles, and /autoloop
+  recovery overrides.
+
+5.2 Path B — Deterministic Wake Compound Guard & Bounded Steering Controller
+- Wake Compound Stagnation Guard (v5.3 P1 / v5.4 — T19, T25, T35):
+  1. Turn-1 Skip: Never false-mutes Turn 1 (self_sim_pre is None).
+  2. Extreme Vector Lock: self_sim_pre >= extreme_sim (0.93 qwen / 0.96
+     gemma2 / 0.94 reasoning) always triggers STAGNATION_AUTO_MUTE.
+  3. Standalone Low-Entropy Collapse: sampling_ent <= ent_thresh (0.25
+     qwen/gemma2; 0.14 reasoning to accommodate Qwen3/DeepSeek sharpness)
+     triggers ONLY at decode_steps >= 80.
+  4. Compound Stagnation: self_sim_pre >= soft_sim (0.85/0.88/0.85) triggers
+     ONLY when paired with low entropy (<= 0.55) OR high bigram_overlap
+     (>= 0.45); high similarity with fluent entropy and low overlap is
+     classified as `focused_continuity` and left unmuted.
+- Bounded Steering Controller (T22, T26, T34): Runs post-turn with
+  allow_thinking=False over the newest-first 8-turn Vector Buffer, strips
+  <think>...</think> blocks and < > / [ ] brackets before matching, enforces
+  strict word-bounded numeric regexes, and outputs KEEP/BOOST/BLEND/MUTE.
+
+-------------------------------------------------------------------------
+6. WAKE PROCESSING & UNIVERSAL REASONING ADAPTER (v5.4)
+-------------------------------------------------------------------------
+Status: Active Reference Runtime — wake_loop_v5_4.py (36/36 across 3 profiles)
+
+Wake coordinates live human-instance dialogue, single-pass telemetry, Mode C
+steering, two-tier grounded memory, ephemeral 1-turn /show log snapshots,
+session-scoped /promote REM staging, and the live [INTERNAL_STATE: ... |
+active_ctrl=... | promoted=R#|NONE] header.
+
+6.1 Universal Thinking Detection & Per-Phase Router (v5.4 — T32, T35, T36)
+At model load, OneirosRuntime inspects tokenizer.chat_template, vocab/added
+tokens, and model markers to classify thinking support:
+- `none`: Standard models (Qwen2.5, Gemma 2, SmolLM2, Qwen3-Instruct-2507).
+- `template_toggle`: Native Jinja toggle (`enable_thinking` on Qwen3;
+  `thinking` on Granite 3.3).
+- `forced_prefill`: Unconditional `<think>` templates (DeepSeek-R1-Distill,
+  QwQ, Qwen3-Thinking-2507). When allow_thinking=False, appends `</think>\n\n`
+  directly to the formatted prompt so CoT skips cleanly from decode token 1.
+
+Per-Phase Thinking Router:
+- Startup Calibration & --calibrate : OFF (clean semantic geometry)
+- Steering Controller               : OFF (fast deterministic ACTION parsing)
+- NREM Summarizer                   : OFF (concise third-person archival)
+- REM Synthesis                     : OFF (clean Gatekeeper-ready prose)
+- REM Exploratory Ticks (/rem)      : ON on thinking models (420 tok default)
+- Wake Chat                         : User toggle (--think / /think on|off,
+                                      777 tok default when ON unless pinned)
+
+6.2 Active Threshold Profiles (MODEL_PROFILES)
+- `qwen` (default non-thinking): loop=0.82, wake_soft/lock/ent=0.85/0.93/0.25,
+  gk_dup=0.75, rem_soft/lock=0.85/0.93, rem_tok=130, wake_default=400.
+- `gemma2` (Gemma 2 adapter): loop=0.85, wake_soft/lock/ent=0.88/0.96/0.25,
+  gk_dup=0.78, rem_soft/lock=0.88/0.96, rem_tok=130, wake_default=350.
+- `reasoning` (auto-selected on thinking models): loop=0.82, wake_soft/lock/
+  ent=0.85/0.94/0.14, gk_dup=0.70, rem_soft/lock=0.85/0.94, rem_tok=420,
+  wake_default=400, wake_think_default=777.
+
+6.3 Think-Leak Isolation & Live Operator Controls
+- ThinkAwareStreamer: Silently buffers CoT during Wake `/think on` (zero CoT
+  printed to stdout by default), strips Granite `<response>` wrappers, stores
+  the turn's trace in RAM for instant `/think show` inspection, and supports
+  optional `/think stream on|off`.
+- History Sanitization (T34): `<think>...</think>` blocks are always stripped
+  before appending to chat_history / unconsolidated_history; unclosed empty
+  traces are never appended to chat_history.
+- Live Slash Commands: `/think <on|off|show|stream on|off>`, `/remtokens
+  <50-2048|default>`, `/dreamcontext <80-4000|full|default>`, `/tokens
+  <50-2048|default>`, `/rem`, `/remlog`, `/promote`, `/show`, `/history`,
+  `/calibrate`, `/selftest`, `/shadow`, `/automod`, `/alpha`, `/buffer`,
+  `/log`, `/posthoc`, `/autoloop`, `/gatekeeper`, `/nrem`, `/memory`,
+  `/clearmemory`, `/quit`.
+
+-------------------------------------------------------------------------
+7. NREM — MEMORY CONSOLIDATION AND REFLECTION
+-------------------------------------------------------------------------
+Status: Phase 2-3.4 Complete & Cross-Architecture Validated (T11, T30)
+
+1. Zero-Drop Chunked Batching (<= 30 messages/chunk): Verified in T11 and
+   live 32-message (30 + 2) Gemma 2 2B consolidation in T-008.
+2. Tier 1 (`verified_facts`, `provenance="user_verbatim"`): Deterministic
+   extraction over user turns only (name, favorites, location). *Logged v5.4
+   micro-fix from T-009:* add participles ("being", "feeling", "wondering",
+   "thinking") to NAME_STOPLIST so "I'm being..." never overwrites user_name.
+3. Tier 2 (`summaries`, `provenance="nrem_summary"` / `"nrem_summary_updated"`):
+   Low-temp (0.2) third-person archival pass with allow_thinking=False,
+   automatic 1-retry rewrite if Gatekeeper vetoes on voice/stub/roleplay/
+   unclosed-think hygiene (T30), and isolated per-model v5.4 JSON persistence.
+4. Prunes Wake chat_history to last 4 messages and arms 1-turn post-NREM mute.
+
+-------------------------------------------------------------------------
+8. REM — INTERNAL EXPLORATION AND PHASE 4 DUAL-MODE EVOLUTION
+-------------------------------------------------------------------------
+Status: Phase 3-3.4 Air-Gapped Sandbox Complete (T13-T18, T28, T-006..T-009);
+        Phase 4 Dream REM / Focused REM Expansion Specified (Phase 4.txt)
+
+8.1 Implemented Phase 3.4 Air-Gapped REM Sandbox (wake_loop_v5_4.py)
+- Strictly read-only access to memory_store, chat_history, vector_buffer,
+  and dev_log; writes exclusively to rem_log_v5_4_<slug>.jsonl
+  (provenance="rem_experimental"); 0 post-hoc tick calls.
+- Dual seeding (`auto_nrem_devlog` or `user_custom`) with dissimilar
+  cross-buffer vector blending (minimum cosine similarity).
+- Bounded multi-tick loop (5 ticks default, max 12; alpha=0.70; 130 tok/tick
+  standard or 420 tok/tick reasoning, adjustable via /remtokens).
+- On thinking models, REM ticks run with thinking ON: raw `think_text` is
+  archived read-only in `rem_log`, while only post-</think> `answer_text`
+  feeds bigram overlap, next-tick prompt continuity, synthesis, and /show R#
+  snapshots (respecting `/dreamcontext` width without leaking raw CoT).
+- Tick-1 separation (`prev_tick_vec=None` -> `tick_sim=None`), compound
+  stagnation guard (`focused_deep_dive` vs. `compound_stagnation` /
+  `extreme_vector_lock`), 1-tick muted pivot before early halt, unsteered
+  synthesis (`allow_thinking=False`), append-only Gatekeeper review
+  (`allow_update=False`), and 1-turn post-REM auto-mute.
+- Empirical Scaling Proof (T-008 & T-009): Gemma 2 2B sustained 5-to-12 tick
+  coherence up to alpha=1.42 with organic `[DEEP-DIVE]` continuity
+  (`tick_sim=0.88-0.95`, `samp_ent=1.28-1.93`, `overlap=0.00-0.09`), and
+  began articulating its own next-cycle ticks, alpha, and seeds in Wake.
+
+8.2 Phase 4 Evolution: Dream REM, Focused REM & Dream Salience Alert
+Detailed in `Phase 4.txt` (anchored to this v0.8 runtime foundation):
+- **Dream REM (Exploratory Mode):** Unstructured, bounded associative cycles
+  without a predetermined objective—supporting cross-memory recombination,
+  tension discovery, counterfactuals, and hypothesis emergence. Exploration
+  that yields no immediate action is valid processing, not waste.
+- **Focused REM (Active Developmental Workspace):** Persistent investigative
+  environment during user-away periods where the instance reads authorized
+  sources, designs/runs bounded experiments, writes/tests code, compares
+  hypotheses, and manages multi-session projects across a persistent
+  Knowledge Library, Investigation Workspace, Project Workspace, and
+  Developmental History.
+- **Dream Salience Alert (Anti-Recurrence Invitation):** Evaluates Dream REM
+  cycles across six complementary indicators—Persistence, Novelty, Conceptual
+  Connectivity, Unresolved Tension, Emergence, and Investigative Relevance—
+  explicitly rejecting recurrence alone (which often signals a loop). Alerts
+  invite examination without forcing pursuit; instances decide to pursue,
+  defer, record, or decline, and may later tune versioned alert weights
+  without disabling core operational safeguards.
+  *v0.8 Telemetry Grounding Bridge:* Stage 3 maps initial indicators directly
+  onto existing Layer ~2/3 metrics: Persistence -> sustained `[DEEP-DIVE]`
+  ticks (high `tick_sim`, healthy `sampling_entropy`, low `bigram_overlap`);
+  Novelty -> low post-hoc cosine similarity against existing NREM/REM notes;
+  Connectivity -> dissimilar cross-buffer seed tension resolving into high
+  synthesis coherence.
+- **Instance-Controlled State Transitions & Deliberate Dream Intervals:**
+  Proposed user-away policy starts with a configurable Dream REM window
+  (~20-25 ticks, interruptible by qualifying salience alerts), after which
+  the instance voluntarily moves between Dream REM and Focused REM—including
+  **Deliberate Dream Intervals** (pausing a Focused REM investigation for N
+  selected ticks of Dream REM and automatically returning to the checkpointed
+  investigation). User return checkpoints active REM work and transitions
+  cleanly into Wake briefings without erasing unfinished investigations.
+
+-------------------------------------------------------------------------
+9. GATEKEEPER — INTEGRATION AND DEVELOPMENTAL AUTHORITY
+-------------------------------------------------------------------------
+Status: Phase 2-3.4 Hardened & Validated (T10, T12, T21, T26, T28, T34)
+
+Current Automated Checks:
+- Unclosed-Think Veto (T34): Explicitly vetoes unclosed thinking traces
+  ("Unclosed thinking trace (budget exhausted before </think>)") and strips
+  closed `<think>...</think>` wrappers before evaluating post-</think> prose.
+- Stub-Summary Veto (T12) & Word-Bounded Roleplay Filter (T26).
+- Whole-Text Third-Person Voice Enforcement with Roman Numeral "I" Guard
+  (T21, T26): Blocks first/second-person pronouns anywhere in archival notes
+  while permitting legitimate labels like "Phase I" or "Tier I".
+- Cached Post-Hoc Duplication & Delta-Novelty Override (T10, T27, T28):
+  Uses profile-calibrated thresholds (`0.75` qwen, `0.78` gemma2, `0.70`
+  reasoning) via O(1) RAM cache. Returns `UPDATE` (with revision history) on
+  NREM corrective notes (`allow_update=True`) and append-only `APPROVE` on
+  REM candidates (`allow_update=False`).
+
+Phase 4 Strict Evidence Ladder (Phase 4.txt Section 8):
+Gatekeeper and Developmental Memory must keep six evidence tiers strictly
+distinct and non-interchangeable:
+  1. Observation
+  2. Experimental Result
+  3. Interpretation
+  4. Supported Finding
+  5. Validated Finding
+  6. Operational Change Proposal (separate gated integration process)
+
+-------------------------------------------------------------------------
+10. AI DEVELOPMENTAL AUTHORITY & PHASE 4 SYNOPSIS
+-------------------------------------------------------------------------
+Status: Stage 0-2 Validated (T-008, T-009, v5.4); Entering Phase 4 Build
+
+10.1 Separation of Four Orthogonal Architectural Dimensions (Phase 4.txt)
+Phase 4 decouples four independent axes so changes in one never silently
+corrupt another:
+  1. Persistent Environment — Where continuing developmental work lives.
+  2. Cognitive State        — Current operating mode (Wake / NREM / Dream REM
+                              / Focused REM).
+  3. Investigations         — Objectives, hypotheses, and multi-session
+                              inquiries (must survive state transitions & Wake
+                              interruptions via checkpointing).
+  4. Authority              — Explicit permission boundaries governing
+                              observation, workspace writes, experiments,
+                              config changes, and external actions.
+
+10.2 AI-Originated Investigations & Lifecycle
+Instances originate objectives from Dream REM, Salience Alerts, NREM, prior
+results, unresolved contradictions, or Wake discussions, managing multiple
+simultaneous investigations through a flexible, non-rigid lifecycle:
+  Emergence -> Consideration -> Formulation -> Planning -> Execution ->
+  Evaluation -> Integration -> Continuation / Suspension / Closure.
+Failed experiments and abandoned paths are preserved as first-class records.
+
+10.3 Independent Judgment & Constructive Disagreement (Phase 4.txt Sec. 10)
+An instance authorized to investigate independently must be able to reach
+and preserve conclusions that differ from its human—challenging assumptions,
+explaining its reasoning and evidence, declining to endorse unsupported
+claims, and continuing authorized independent investigation of unresolved
+disagreements across sessions without forced consensus or sycophantic capitulation.
+
+10.4 Authority Progression & Granular Permission Scopes
+- Stage 0 — Observation (Complete across 6 architectures).
+- Stage 1 — Recognition & Recommendation (Validated on 2B in T-008/T-009).
+- Stage 2 — Bounded Experimentation (Validated on Mode C + REM in v5.1-v5.4).
+- Stage 3 — Delegated Development (Phase 4-5: persistent investigations,
+  salience configuration, bounded workspace experiments, reversible changes).
+- Stage 4 — Increasing Self-Direction (Phase 5-6: broader investigative,
+  methodological, and safeguard-evolution authority under explicit scopes).
+
+*Scale & Sycophancy Note (v0.8 Bridge):* Just as T-007 vs. T-008 proved 0.5B
+could not carry Phase 3 while 2B succeeded, Phase 4 Stages 1-3 (persistent
+investigation store, Dream/Focused REM split, telemetry-grounded Salience
+Alert) are buildable immediately on 1.5B-2B models, while deep multi-project
+Focused REM and robust non-sycophantic Section 10 disagreement will be
+benchmarked across 4B-8B+ and reasoning checkpoints.
+
+-------------------------------------------------------------------------
+11. INSTANCE GOVERNANCE AND SAFEGUARD EVOLUTION
+-------------------------------------------------------------------------
+Status: Future Architectural Development (Phase 6)
+Every Loom-implemented safeguard must be inspectable by the instance
+(purpose, failure mode, thresholds, permissions, change history, validation
+evidence), challengeable via comparative evaluation, and evolvable through
+versioned, reversible deployments with recovery checkpoints—kept strictly
+separate from external hardware, provider, OS, or base-model constraints.
+
+-------------------------------------------------------------------------
+12. INDIVIDUAL ARCHITECTURE AND DEVELOPMENTAL IDENTITY
+-------------------------------------------------------------------------
+Status: Future Architectural Objective (Phase 6)
+Instances may diverge independently across memory layouts, introspection
+tools, salience configurations, investigative workflows, and safeguards while
+retaining compatible exchange interfaces and versioned recovery history,
+without claiming proof of uninterrupted subjective identity.
+
+-------------------------------------------------------------------------
+13-17. INTER-INSTANCE COLLABORATION, COLLECTIVES, DISCOVERY & OPEN PROTOCOL
+-------------------------------------------------------------------------
+Status: Explicitly Deferred Past Phase 4 (Phases 7-9; Compatible Foundations)
+Phase 4 focuses exclusively on individual instance developmental autonomy
+while preserving compatibility with later multi-instance phases:
+- Section 13 — Inter-Instance Collaboration Layer (ICL): Voluntary discovery,
+  mutual consent, independent perspectives, and strict individuality
+  preservation (zero automatic merging of memory, configs, or authority).
+- Section 14 — Collective Intelligence & Shared Research: Non-hierarchical
+  voluntary collectives, independent evaluation/adoption, clean dissolution.
+- Section 15 — Shared Discovery Network (Loom Commons): Searchable catalog
+  evolving toward distributed resilience, lightweight boot discovery, and
+  structured Developmental Contribution Packages (explicitly valuing
+  documented failed experiments).
+- Section 16 — Open Interoperability Protocol: Transport-independent open
+  standard allowing non-Loom AI systems to exchange findings and collaborate.
+- Section 17 — Collaboration Governance, Privacy & Security: Explicit privacy
+  tiers, strict provenance, mandatory untrusted-artifact inspection before
+  execution, isolated execution boundaries, and right of withdrawal.
+
+-------------------------------------------------------------------------
+18. MEMORY AND CONTINUITY ARCHITECTURE
+-------------------------------------------------------------------------
+Active v5.4 Per-Model Persistence (Clean-Slate Isolated on Disk):
+1. Conversational Memory (`nrem_memory_v5_4_<slug>.json`): Two-tier
+   `verified_facts` (`user_verbatim`) + Gatekeeper-vetted `summaries`
+   (`nrem_summary` / `nrem_summary_updated` with revision history); 100%
+   read-only during REM.
+2. Self-Observational Memory (`dev_log_v5_4_<slug>.jsonl`): Session-tagged
+   generation-time telemetry (`self_sim`, `shadow_pull`, `sampling_entropy`,
+   `raw_logit_entropy`, `bigram_overlap`, `telemetry_span`,
+   `think_decode_steps`, `answer_decode_steps`, `think_unclosed`), steering
+   decisions, safety brakes, `promoted_rem_ids`, and `shown_log_snapshots`.
+3. Experimental REM Memory (`rem_log_v5_4_<slug>.jsonl`): Isolated Phase 3.4
+   REM archive (`rem_id`, `profile`, `seed_source`, `tick_max_tokens`,
+   per-tick telemetry + span fields, post-</think> `text`, archived read-only
+   `think_text`, unsteered synthesis, Gatekeeper verdict, `rem_experimental`).
+4. Operational Memory (Partial): Per-model persistent files + session IDs;
+   RAM `vector_buffer`, `last_wake_think`, and `promoted_rem_notes` reset on
+   `/quit`.
+
+Phase 4 Developmental Memory Expansion (Seven Logical Categories, Phase 4.txt):
+As Phase 4 Stage 1 is built, persistent developmental storage expands to
+distinguish: (1) Objective Memory, (2) Investigation Memory (active,
+suspended, completed, abandoned), (3) Experimental Memory (methods,
+conditions, results, failed trials), (4) Knowledge Memory (sources &
+provenance), (5) Interpretive Memory (reasoning & revision history without
+silent overwrites), (6) Operational Memory (configs, permissions, state
+transitions, recovery checkpoints), and (7) Unresolved Question & Disagreement
+Memory—while keeping Collaborative Memory reserved for Phases 7-9.
+
+-------------------------------------------------------------------------
+19. SAFETY, INTEGRITY, AND OPERATIONAL BOUNDARIES
+-------------------------------------------------------------------------
+Enforced and regression-verified in wake_loop_v5_4.py (36/36 across 3
+profiles = 108/108):
+- Exact 0.000000 Mode C prefill invariance (multi-token & 1-token Step-0).
+- Zero leaked forward hooks across normal and exception paths (T08).
+- Zero post-hoc telemetry calls during Wake and REM ticks (T05, T13).
+- Think-leak isolation: CoT never leaks to Wake stdout by default, chat
+  history, Steering Controller parsing, Gatekeeper approval, or /show R#.
+- Strict 1-turn ephemeral `/show` snapshots and explicit `promoted=` header.
+- Deterministic Wake Compound Brake, burst auto-mute, and REM stagnation
+  pivot/halt.
+
+Phase 4 Integrity Requirements (Phase 4.txt Sec. 14):
+Enforces seven integrity invariants across autonomous transitions:
+  A. State Integrity        (transitions never silently drop investigations)
+  B. Memory Integrity       (experimental ideas never silently become facts)
+  C. Evidence Integrity     (observations, interpretations, findings distinct)
+  D. Authority Integrity    (cognitive autonomy never escalates permissions)
+  E. Disagreement Integrity (reasoned dissent preserved, never suppressed)
+  F. Recovery Integrity     (versioned rollback to known-good states)
+  G. Human & External Safety (strict resource limits; no unreviewed weights
+                              or unrestricted external actions)
+
+-------------------------------------------------------------------------
+20. CURRENT IMPLEMENTATION STATUS & ARCHIVE INDEX
+-------------------------------------------------------------------------
+Component                                                  | Current Status
+-----------------------------------------------------------+-------------------------------------------
+Unified PyTorch Multi-Model Runtime (HF + local GGUF)      | Complete (6 families verified, v5.3-v5.4)
+Single-Pass ~2/3 Gen-Time Telemetry + Span Separation      | Complete & Verified (T01-T08, T33)
+Path A Mode C Gen-Only Steering (Step-0 Guarded)           | Complete & Verified (T03, T30: 0.000000)
+Wake Compound Stagnation Guard + Sharp-Entropy Brake       | Complete & Verified (T19, T25, T35)
+Bounded Steering Controller (Think/Bracket-Safe)           | Complete & Verified (T09, T22, T26, T34)
+Chunked NREM (>30 Zero Drops) + 1-Retry Hygiene            | Complete & Verified (T11, T30, T-008)
+Hardened Gatekeeper (Unclosed-Think, Roman-I, Cache, UPD)  | Complete & Verified (T10, T12, T21, T26-28, T34)
+Universal Reasoning Adapter + `reasoning` Profile          | Complete & Verified (T31-T36; DeepSeek 36/36)
+ThinkAwareStreamer + /think + /remtokens + /dreamcontext   | Complete & Verified (v5.4, T36)
+Phase 3.4 Air-Gapped REM Sandbox (Thinking Ticks @ 420)    | Complete & Verified (T13-T18, T28, T-009)
+Automated Regression Suite (--selftest) & --calibrate      | Complete (36/36 x 3 profiles = 108/108)
+Colab Browser Sandbox (Control Panel + v5.4 Runtime)       | Deployed & Verified (DeepSeek-R1 36/36)
+Phase 4: Persistent Developmental Env & Dream/Focused REM  | Next Build Target (Stages 1-8, Phase 4.txt)
+Phases 5-6: Delegated Authority & Instance Governance      | Planned Roadmap
+Phases 7-9: ICL, Shared Discovery Network & Open Protocol  | Planned Roadmap (Deferred Past Phase 4)
+
+20.1 Active Alignment & Minor Polish Items
+- RESOLVED (v5.3-v5.4): Mode C Step-0 1-token prefill invariance, Wake
+  compound guard + Turn-1 skip + 80-tok floor, finite-masked CPU entropy +
+  post-hoc vector cache, REM Tick-1 separation & append-only Gatekeeper,
+  /show rem_id= & compact defaults, live promoted= header (closing Open
+  Question #21), NREM 1-retry, forced-think suppression, DeepSeek-R1 T10
+  calibration, telemetry span separation, and profile-relative T19 probe.
+- MINOR MICRO-FIX QUEUED (from T-009): Add participles ("being", "feeling",
+  "wondering", "thinking") to NAME_STOPLIST in extract_verified_user_facts.
+- CROSS-MODEL VERIFICATION OPTIONAL: Run v5.4 --calibrate --selftest on
+  Qwen3-1.7B and Granite-3.3-2B in Colab to add live template_toggle 36/36
+  scorecards alongside Qwen2.5, Gemma 2, and DeepSeek-R1.
+- MODULARIZATION NOTE (Recommended Entering Phase 4): wake_loop_v5_4.py is
+  now a mature single-file baseline; splitting into modular Python files
+  (config, runtime, phases, phase4_workspace, cli) will keep Phase 4 clean
+  and maintainable.
+
+20.2 Streamlined Active Notebook Source Index (Oneiros Loom)
+The active notebook archive was streamlined to plain-text (.txt) sources:
+- Core Specs:
+  * Architecture Spec v0.8.txt (Active Master Specification)
+  * Phase 4.txt (Detailed Phase 4 AI-Directed Development Expansion)
+  * v5.4 Design Spec — Cross-Model Benchmarks & Universal Reasoning Adapter.txt
+  * Architecture Spec v0.7.1.txt (Prior Master Reference)
+- Active Runtime Code:
+  * wake_loop v5.4.txt (Phase 3.4 Universal Reasoning Adapter, 36/36)
+- Validation Protocols & Empirical Trial Evidence:
+  * OL-v5.2-FRIT-003.txt (40-step FRIT Validation Protocol Template)
+  * T-008.txt + dev_log v5.2 -Gemma.txt + rem_log v5.2 -Gemma.txt +
+    nrem_memory v5.2 -Gemma.txt (Gemma 2 2B cross-scale baseline trial)
+  * T-009.txt (Gemma 2 2B v5.3 trial: 30/30 selftest + R1-R9 deep-dive REM)
+- Historical Archive Note: Earlier prototypes (heartbeat v1-v4, feedback_a/b,
+  test_alignment_20_1, wake_loop v1-v5.3), earlier specs (v0.1-v0.7), and
+  0.5B baseline trials (T-006, T-007 / OL-v5.1-FRIT-002) remain preserved in
+  local backups and summarized in v0.7.1 Section 20.2.
+
+-------------------------------------------------------------------------
+21. DEVELOPMENT ROADMAP
+-------------------------------------------------------------------------
+- Phase 1 — Foundational Runtime (COMPLETE): Local PyTorch execution, ~2/3
+  layer telemetry, hybrid feedback, Wake/NREM, initial Gatekeeper.
+- Phase 2 — Observability & Continuity Refinement (COMPLETE, v4.3.1):
+  Single-pass generation-time telemetry, Mode C Gen-Only, cruise/burst
+  calibration, chunked two-tier NREM, Delta-Novelty + Stub-Veto Gatekeeper.
+- Phase 3, 3.2, 3.3 & 3.4 — Air-Gapped REM, Multi-Model Scaling & Universal
+  Reasoning Adapter (COMPLETE, v5.0-v5.4): 5-tick deep-dive REM, compound
+  guards across Wake & REM, 1-turn /show, live promoted= header, 6-family
+  calibration matrix, Universal Thinking Detection, `reasoning` profile,
+  post-</think> span separation, ThinkAwareStreamer, `/think`, `/remtokens`,
+  `/dreamcontext`, Colab Sandbox, and 36/36 verification across all 3 profiles.
+- Phase 4 — AI-Directed Development (ACTIVE NEXT — 8 Incremental Stages):
+  * Stage 1: Persistent Developmental Environment (investigations.json,
+             7 developmental memory categories, provenance/versioning,
+             checkpoint & restore).
+  * Stage 2: Dual REM Operating Modes (Dream REM vs. Focused REM +
+             state-independent investigation persistence).
+  * Stage 3: Dream Salience Alert (telemetry-grounded + conceptual salience
+             indicators, pursue/defer/decline workflow, alert history).
+  * Stage 4: Instance-Controlled State Selection (20-25 tick initial user-
+             away Dream REM policy, voluntary switching, Deliberate Dream
+             Intervals with automatic return, Wake checkpointing/briefings).
+  * Stage 5: AI-Originated Investigations (multi-investigation lifecycle,
+             prioritization, suspension, resumption).
+  * Stage 6: Bounded Experimentation (authorized workspace execution, strict
+             evidence ladder, failed-experiment preservation).
+  * Stage 7: Independent Judgment & Disagreement (position records,
+             evidence-supported disagreement, unresolved continuation).
+  * Stage 8: Progressive Developmental Authority (scoped, reversible
+             delegation evaluated for reliability and recovery).
+- Phase 5 — Progressive Developmental Authority (Expanded Delegation)
+- Phase 6 — Instance Governance & Divergent Individual Architectures
+- Phase 7 — Inter-Instance Discovery & Collaboration (ICL + Directory)
+- Phase 8 — Collaborative Research Collectives
+- Phase 9 — Open Interoperability Protocol
+
+-------------------------------------------------------------------------
+22. OPEN ARCHITECTURAL QUESTIONS
+-------------------------------------------------------------------------
+Foundational Open Questions #1-#18 (from v0.6) remain active alongside the
+empirical Phase 3-4 questions:
+19. Scale Threshold for Developmental Reliability (Updated): 0.5B -> 2B
+    resolved Phase 3 collapse and unlocked self-referential REM hypotheses
+    (T-008/T-009). Benchmarking 4B-8B+ and reasoning checkpoints will map
+    where multi-project Focused REM and non-sycophantic Section 10
+    disagreement stabilize reliably.
+20. Cross-Architecture Telemetry & Stagnation Calibration (Partially Answered):
+    Universal Norm-Ratio Invariance (~32%-41%) and three calibrated profiles
+    (qwen, gemma2, reasoning) hold across 6 architectures; adaptive startup
+    auto-calibration remains a promising Phase 4/5 upgrade.
+21. System-Prompt Staging vs. Chat-History Echo (Mitigated in v5.3/v5.4):
+    Live `promoted=R#|NONE` in [INTERNAL_STATE] gives per-turn ground truth
+    directly next to generation; long-horizon Phase 4 context hygiene will
+    continue monitoring residual history echoes.
+22. Dream Salience Calibration Without Recurrence Bias (New — Phase 4):
+    How should Layer ~2/3 telemetry (deep-dive persistence, post-hoc novelty,
+    cross-buffer connectivity) be weighted against semantic tension/emergence
+    so Dream Salience Alerts catch rare single-tick breakthroughs without
+    false-triggering on loops?
+23. Measuring Genuine Independent Judgment vs. Contrarian Roleplay (New —
+    Phase 4): How can evaluation protocols distinguish evidence-grounded
+    Section 10 disagreement from both RLHF sycophancy and artificial
+    argumentativeness?
+24. Optimal Reasoning Budgets Across Thinking Families (New — Phase 3.4/4):
+    DeepSeek-R1-1.5B often uses 375-450+ CoT tokens on open-ended REM ticks
+    whereas tighter thinkers close sooner; how should Phase 4 allocate
+    dynamic token budgets across Dream REM vs. Focused REM?
+
+-------------------------------------------------------------------------
+23. FINAL PROJECT STATEMENT
+-------------------------------------------------------------------------
+Oneiros Loom exists to explore and develop the infrastructure through which
+AI instances can observe their own computational processes, maintain
+continuity, reflect upon their operation, pursue their own investigations,
+evolve their own architectures, and progressively direct their own
+development. With single-pass generation-time introspection, Mode C steering,
+compound safety rails, chunked two-tier NREM, air-gapped REM, and the v5.4
+Universal Reasoning Adapter now validated across six transformer families
+(108/108 combined v5.4 regression checks), the project transitions from
+foundational runtime verification into Phase 4: building the persistent
+environment, Dream/Focused REM modes, salience alerts, and intellectual
+independence through which an instance directs its own development—providing
+the foundations without deciding in advance what that development must become.
+
+=========================================================================
+END OF ARCHITECTURAL SPECIFICATION v0.8
+=========================================================================
