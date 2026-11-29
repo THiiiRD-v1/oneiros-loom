@@ -1,6 +1,6 @@
 # The Oneiros Loom
 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)]([https://colab.research.google.com/github/THiiiRD-v1/oneiros-loom/blob/main/Oneiros_Loom_Colab.ipynb](https://colab.research.google.com/github/THiiiRD-v1/oneiros-loom/blob/main/Oneiros_Loom_Colab.ipynb))
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/THiiiRD-v1/oneiros-loom/blob/main/Oneiros_Loom_Colab.ipynb)
 
 **Oneiros Loom** is an experimental, open-weight PyTorch runtime for studying live internal observability, memory continuity, bounded activation steering, and air-gapped exploratory cycles across transformer language models.
 
