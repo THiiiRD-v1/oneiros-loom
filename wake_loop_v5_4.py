@@ -56,7 +56,7 @@ from transformers import AutoTokenizer, AutoModelForCausalLM, TextStreamer
 # =========================================================================
 # 1. CONFIGURATION, MODEL PRESETS & ARCHITECTURE PROFILES
 # =========================================================================
-DEFAULT_GEMMA2_DIR = os.environ.get("ONEIROS_GEMMA2_DIR", "")
+DEFAULT_GEMMA2_DIR = ""  # Set local GGUF path or pass --model <hf_repo>
 
 MODEL_PRESETS = {
     "qwen": {
@@ -137,13 +137,13 @@ MODEL_PROFILES = {
         "high_sim_cue_threshold": 0.80,
         "wake_collapse_sim_threshold": 0.85,
         "wake_extreme_sim_threshold": 0.94,  # Margin above Qwen3 (0.92) & DeepSeek-R1 (0.91) near-repeat
-        "wake_collapse_ent_threshold": 0.14,  # Prevents false mutes on Qwen3 (0.17-0.25) & DeepSeek (0.23)
-        "wake_compound_ent_threshold": 0.55,
+        "wake_collapse_ent_threshold": 0.09,  # Prevents false mutes on Qwen3 (0.17-0.25) & DeepSeek (0.23)
+        "wake_compound_ent_threshold": 0.22,
         "wake_bigram_overlap_threshold": 0.45,
         "gatekeeper_dup_threshold": 0.70,     # Calibrated for DeepSeek-R1 Post-Hoc geometry (0.83 near-repeat)
         "rem_soft_sim_threshold": 0.85,
         "rem_extreme_sim_threshold": 0.94,
-        "rem_low_ent_threshold": 0.55,
+        "rem_low_ent_threshold": 0.20,
         "default_max_new_tokens": 400,
         "wake_think_max_new_tokens": WAKE_THINK_DEFAULT_TOKENS,
         "rem_tick_max_tokens": REM_THINK_DEFAULT_TOKENS,
@@ -1155,6 +1155,7 @@ class OneirosRuntime:
         self.thinking_mode = self.thinking_caps["thinking_mode"]
         self.thinking_kwarg = self.thinking_caps["thinking_kwarg"]
         self.is_thinking_model = self.thinking_caps["is_thinking_model"]
+        self.rem_think_enabled = bool(self.is_thinking_model)
         self.think_open_id = self.thinking_caps["think_open_id"]
         self.think_close_id = self.thinking_caps["think_close_id"]
         self.last_prompt_prefilled_think = False
@@ -1239,6 +1240,8 @@ class OneirosRuntime:
           - rem_tick -> True for thinking models, False for standard models
           - wake     -> User toggle (--think / /think on|off) for thinking models, False for standard models
         """
+        if str(phase_name).strip().lower() == "rem_tick":
+            return bool(self.is_thinking_model and getattr(self, "rem_think_enabled", True))
         phase = (phase_name or "").strip().lower()
         if phase in ("calibration", "controller", "nrem", "rem_synthesis"):
             return False
@@ -2965,12 +2968,17 @@ def run_rem_sandbox(
     )
     seed_vec, seed_vec_mode, seed_turn_ids, seed_pair_sim = select_rem_seed_vector(vector_buffer)
     warn_alpha = rt.profile["rem_high_alpha_warning"]
+    rem_allow_think = rt.should_think_for_phase("rem_tick")
+    default_rem_cap = (
+        int(rt.profile.get("rem_tick_max_tokens", REM_TICK_MAX_TOKENS))
+        if rem_allow_think
+        else REM_TICK_MAX_TOKENS
+    )
     eff_tick_tokens = (
         clamp_rem_tokens(tick_max_tokens)
         if tick_max_tokens is not None
-        else int(rt.profile.get("rem_tick_max_tokens", REM_TICK_MAX_TOKENS))
+        else default_rem_cap
     )
-    rem_allow_think = rt.should_think_for_phase("rem_tick")
 
     print(
         f"\n--- [PHASE 3.4: REM SANDBOX ({rem_id}) | {ticks} tick(s) | "
@@ -4266,7 +4274,7 @@ def run_regression_suite(rt):
     t35_pass = (
         sel_think == "reasoning" and sel_qwen == "qwen" and sel_gemma == "gemma2"
         and rp["gatekeeper_dup_threshold"] == 0.70
-        and rp["wake_collapse_ent_threshold"] == 0.14
+        and rp["wake_collapse_ent_threshold"] == 0.09
         and rp["rem_tick_max_tokens"] == 420
         and rp["wake_think_max_new_tokens"] == 777
         and sharp_ok is False
@@ -4415,6 +4423,7 @@ def main():
     think_stream_on = False
     last_wake_think = ""
     rem_tick_max_tokens = int(rt.profile.get("rem_tick_max_tokens", REM_TICK_MAX_TOKENS))
+    user_custom_rem_tokens = None
     dream_context_chars = DEFAULT_DREAM_CONTEXT_CHARS
     max_new_tokens = resolve_wake_token_budget(
         rt.profile, wake_think_on=rt.should_think_for_phase("wake"), user_custom_tokens=user_custom_tokens
@@ -4481,7 +4490,7 @@ def main():
         f"  DevLog: {rt.dev_log_file} | RemLog: {rt.rem_log_file} (clean slate, per-model isolated)"
     )
     print(
-        "  Commands: /think <on|off|show|stream on|off>, /remtokens <50-2048|default>,\n"
+        "  Commands: /think <on|off|show|stream on|off>, /remthink <on|off>, /remtokens <50-2048|default>,\n"
         "            /dreamcontext <80-4000|full|default>, /tokens <50-2048|default>,\n"
         "            /rem [ticks] [alpha] [seed], /remlog [n], /promote <R#|list|clear>,\n"
         "            /show <memory|remlog [full] [n]|log [n]|R#|list|clear>, /history <2-40>,\n"
@@ -4616,23 +4625,51 @@ def main():
                 print("  [Usage] /think <on|off|show|stream on|off>\n")
             continue
 
+        if lower == "/remthink" or lower.startswith("/remthink "):
+            parts = lower.split()
+            if not rt.is_thinking_model:
+                print(f"  [Think] '{rt.model_label}' has no native <think> capability (mode=none); REM ticks stay standard.\n")
+            elif len(parts) == 1:
+                r_st = "ON" if rt.should_think_for_phase("rem_tick") else "OFF"
+                pin_note = "pinned" if user_custom_rem_tokens is not None else "auto"
+                print(f"  [Think] REM thinking: {r_st} | Tick Cap: {rem_tick_max_tokens} tok ({pin_note})\n  [Usage] /remthink on | /remthink off\n")
+            elif parts[1] in ("on", "off"):
+                want_rem_on = (parts[1] == "on")
+                rt.rem_think_enabled = want_rem_on
+                if user_custom_rem_tokens is None:
+                    rem_tick_max_tokens = (
+                        int(rt.profile.get("rem_tick_max_tokens", REM_TICK_MAX_TOKENS))
+                        if want_rem_on
+                        else REM_TICK_MAX_TOKENS
+                    )
+                pin_note = " (custom /remtokens pin preserved)" if user_custom_rem_tokens is not None else ""
+                r_lbl = "ON" if want_rem_on else "OFF"
+                print(f"  [Think] REM thinking: {r_lbl} | Tick Cap: {rem_tick_max_tokens} tok{pin_note}\n")
+            else:
+                print("  [Usage] /remthink <on|off>\n")
+            continue
         if lower == "/remtokens" or lower.startswith("/remtokens "):
             parts = user_text.split()
             if len(parts) == 2:
                 if parts[1].lower() in ("default", "reset"):
-                    rem_tick_max_tokens = int(rt.profile.get("rem_tick_max_tokens", REM_TICK_MAX_TOKENS))
-                    print(f"  [Config] REM tick token cap reset to profile default: {rem_tick_max_tokens} tok\n")
+                    user_custom_rem_tokens = None
+                    rem_tick_max_tokens = (
+                        int(rt.profile.get("rem_tick_max_tokens", REM_TICK_MAX_TOKENS))
+                        if rt.should_think_for_phase("rem_tick")
+                        else REM_TICK_MAX_TOKENS
+                    )
+                    print(f"  [Config] REM tick token cap reset to auto default: {rem_tick_max_tokens} tok\n")
                 else:
                     try:
-                        rem_tick_max_tokens = clamp_rem_tokens(int(parts[1]))
-                        print(f"  [Config] REM tick token cap set to {rem_tick_max_tokens} tok\n")
+                        user_custom_rem_tokens = clamp_rem_tokens(int(parts[1]))
+                        rem_tick_max_tokens = user_custom_rem_tokens
+                        print(f"  [Config] REM tick token cap pinned to {rem_tick_max_tokens} tok (use /remtokens default to unpin)\n")
                     except ValueError:
                         print(f"  [Usage] /remtokens <{REM_MIN_TICK_TOKENS}-{REM_MAX_TICK_TOKENS}|default>\n")
             else:
-                print(
-                    f"  [Config] REM tick token cap: {rem_tick_max_tokens} tok "
-                    f"(profile default={rt.profile.get('rem_tick_max_tokens', REM_TICK_MAX_TOKENS)})\n"
-                )
+                auto_def = int(rt.profile.get("rem_tick_max_tokens", REM_TICK_MAX_TOKENS)) if rt.should_think_for_phase("rem_tick") else REM_TICK_MAX_TOKENS
+                pin_lbl = "pinned" if user_custom_rem_tokens is not None else "auto"
+                print(f"  [Config] REM tick token cap: {rem_tick_max_tokens} tok ({pin_lbl}, auto default={auto_def})\n")
             continue
 
         if lower == "/dreamcontext" or lower.startswith("/dreamcontext "):
