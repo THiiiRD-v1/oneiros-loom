@@ -50,7 +50,7 @@ import sys
 import time
 import torch
 import torch.nn.functional as F
-from transformers import AutoTokenizer, AutoModelForCausalLM, TextStreamer
+from transformers import AutoTokenizer, AutoModelForCausalLM, TextStreamer, StoppingCriteria, StoppingCriteriaList
 
 
 # =========================================================================
@@ -189,7 +189,7 @@ MAX_MANUAL_ALPHA = 2.00
 # --- Phase 3.1 / 3.2 / 3.3 REM Sandbox Settings ---
 REM_DEFAULT_TICKS = 5
 REM_MIN_TICKS = 1
-REM_MAX_TICKS = 12
+REM_MAX_TICKS = 42
 REM_DEFAULT_ALPHA = 0.70
 REM_TICK_MAX_TOKENS = 130
 REM_TEMPERATURE = 0.75
@@ -342,6 +342,66 @@ def clamp_history_cap(value, is_gemma=False):
 # =========================================================================
 # 2. RUNTIME INITIALIZATION & GENERATION-TIME CAPTURE INFRASTRUCTURE
 # =========================================================================
+
+class IntraTickLoopStopper(StoppingCriteria):
+    """
+    Live token-window repetition detector for REM ticks.
+    Aborts degenerate intra-tick chants mid-generation (both short phrase loops like
+    '--*am* and *no*--' and alternating full-sentence mirror loops up to 48 tokens wide)
+    so CPU ticks never grind to max_new_tokens and the stagnation guard forces a muted pivot.
+    """
+
+    def __init__(
+        self,
+        prompt_len,
+        max_period=48,
+        short_repeats=4,
+        long_repeats=3,
+        single_repeats=8,
+    ):
+        self.prompt_len = int(prompt_len)
+        self.max_period = int(max_period)
+        self.short_repeats = int(short_repeats)
+        self.long_repeats = int(long_repeats)
+        self.single_repeats = int(single_repeats)
+        self.triggered = False
+        self.loop_period = None
+        self.loop_repeats = None
+
+    def __call__(self, input_ids, scores, **kwargs):
+        seq = input_ids[0]
+        gen_len = int(seq.shape[0]) - self.prompt_len
+        if gen_len < self.single_repeats:
+            return False
+        tail_n = min(gen_len, self.max_period * self.long_repeats + 4)
+        toks = seq[-tail_n:].tolist()
+        n = len(toks)
+
+        if n >= self.single_repeats and len(set(toks[-self.single_repeats :])) == 1:
+            self.triggered = True
+            self.loop_period = 1
+            self.loop_repeats = self.single_repeats
+            return True
+
+        max_p = min(self.max_period, n // self.long_repeats)
+        for p in range(2, max_p + 1):
+            reps = self.short_repeats if p <= 8 else self.long_repeats
+            need = p * reps
+            if n < need:
+                continue
+            unit = toks[n - p :]
+            matched = True
+            for r in range(2, reps + 1):
+                if toks[n - r * p : n - (r - 1) * p] != unit:
+                    matched = False
+                    break
+            if matched:
+                self.triggered = True
+                self.loop_period = p
+                self.loop_repeats = reps
+                return True
+        return False
+
 class GenerationTelemetryRecorder:
     """
     Read-only capture buffer for ~2/3-depth activations produced during model.generate().
@@ -1386,7 +1446,7 @@ class OneirosRuntime:
     def generate_with_capture(
         self, gen_inputs, steering_vec=None, alpha=0.0, max_new_tokens=400,
         do_sample=True, temperature=0.55, top_p=0.9, repetition_penalty=1.12,
-        streamer=None, inject_hook_exception=False, prompt_prefilled_think=None
+        streamer=None, inject_hook_exception=False, prompt_prefilled_think=None, enable_loop_stopper=False
     ):
         """
         Core Wake/REM generation helper with strictly separated read-only observation hooks,
@@ -1432,6 +1492,12 @@ class OneirosRuntime:
                 gen_kwargs["top_k"] = None
             if streamer is not None:
                 gen_kwargs["streamer"] = streamer
+            loop_stopper = (
+                IntraTickLoopStopper(gen_inputs["input_ids"].shape[1])
+                if enable_loop_stopper else None
+            )
+            if loop_stopper is not None:
+                gen_kwargs["stopping_criteria"] = StoppingCriteriaList([loop_stopper])
 
             with torch.no_grad():
                 try:
@@ -1538,6 +1604,11 @@ class OneirosRuntime:
             "sampling_entropy_steps": sampling_ent_steps,
             "raw_logit_entropy": raw_logit_ent,
             "raw_logit_entropy_steps": raw_logit_ent_steps,
+            "intra_tick_loop": bool(loop_stopper and loop_stopper.triggered),
+            "intra_tick_loop_detail": (
+                f"intra-tick loop aborted (period={loop_stopper.loop_period} tok x {loop_stopper.loop_repeats})"
+                if (loop_stopper and loop_stopper.triggered) else ""
+            ),
         }
 
     def _calibrate_gen_time_baseline(self):
@@ -2779,18 +2850,35 @@ def parse_rem_command(arg_str):
 
 
 def evaluate_rem_stagnation(
-    tick_sim, sampling_ent, bigram_overlap,
-    soft_sim_thresh=0.85, extreme_sim_thresh=0.93, low_ent_thresh=0.55
+    tick_sim,
+    sampling_ent,
+    bigram_overlap,
+    soft_sim_thresh=0.85,
+    extreme_sim_thresh=0.93,
+    low_ent_thresh=0.55,
+    intra_tick_loop=False,
+    intra_tick_detail="",
+    decode_steps=None,
+    collapse_ent_thresh=0.08,
+    collapse_min_tokens=40,
+    standalone_overlap_thresh=0.60,
 ):
     """
-    Model-calibrated compound REM stagnation detector:
+    Model-calibrated compound REM stagnation detector (with intra-tick loop & blind-spot guards):
+      - Live Intra-Tick Loop Killer -> STAGNANT immediately (even on Tick 1 or low tick_sim)
       - Tick 1 (tick_sim is None) -> baseline (never triggers false Tick-1 stagnation)
       - Extreme vector lock-in (tick_sim >= extreme_sim_thresh) -> STAGNANT
       - High similarity (tick_sim >= soft_sim_thresh) WITH low entropy (<= low_ent_thresh)
-        OR high lexical bigram overlap (>= 0.45) -> STAGNANT
-      - High similarity WITH healthy entropy AND low overlap -> FOCUSED DEEP DIVE
+        OR high lexical bigram overlap (>= 0.45) -> STAGNANT; else FOCUSED DEEP DIVE
+      - Standalone Collapse Overrides (covers low-tick_sim drift during intra-tick chants):
+        * sampling_ent <= collapse_ent_thresh (0.08) with decode_steps >= collapse_min_tokens (40)
+        * bigram_overlap >= standalone_overlap_thresh (0.60)
     Returns: (is_stagnant: bool, classification: str, detail: str)
     """
+    if intra_tick_loop:
+        detail = intra_tick_detail or "intra-tick repetition loop aborted mid-generation"
+        return True, "intra_tick_loop", detail
+
     if tick_sim is None:
         return False, "baseline", "no_prior_tick_vector"
 
@@ -2813,7 +2901,27 @@ def evaluate_rem_stagnation(
             f"tick_sim={tick_sim:.2f} with healthy samp_ent={fmt_opt(sampling_ent)} & overlap={fmt_opt(bigram_overlap)}",
         )
 
+    if (
+        sampling_ent is not None
+        and sampling_ent <= collapse_ent_thresh
+        and decode_steps is not None
+        and decode_steps >= collapse_min_tokens
+    ):
+        return (
+            True,
+            "low_entropy_collapse",
+            f"samp_ent={sampling_ent:.2f} <= {collapse_ent_thresh:.2f} (dec={decode_steps} >= {collapse_min_tokens})",
+        )
+
+    if bigram_overlap is not None and bigram_overlap >= standalone_overlap_thresh:
+        return (
+            True,
+            "high_overlap_echo",
+            f"overlap={bigram_overlap:.2f} >= {standalone_overlap_thresh:.2f}",
+        )
+
     return False, "ok", ""
+
 
 
 def select_rem_seed_vector(vector_buffer):
@@ -2987,6 +3095,11 @@ def run_rem_sandbox(
     )
     if dream_alpha > warn_alpha:
         print(f"  [Warning] dream_alpha={dream_alpha:.2f} exceeds profile advisory ({warn_alpha:.2f}); expect high drift.")
+    if ticks > 10 and rt.profile.get("name") == "reasoning" and dream_alpha > 0.85:
+        print(
+            f"  [Advisory] Long reasoning REM ({ticks} ticks @ alpha={dream_alpha:.2f} > 0.85) "
+            "raises syntax-loop risk; live intra-tick loop killer is armed."
+        )
     print(f"  [REM Seed] \"{make_snippet(seed_text, 200)}\"")
     print(f"  [DevLog Digest] {devlog_digest}")
     pair_note = f" (pair_sim={seed_pair_sim:.2f})" if seed_pair_sim is not None else ""
@@ -3059,6 +3172,7 @@ def run_rem_sandbox(
                 top_p=REM_TOP_P,
                 repetition_penalty=REM_REPETITION_PENALTY,
                 prompt_prefilled_think=rt.last_prompt_prefilled_think,
+                enable_loop_stopper=True,
             )
 
         tick_think_text = cap.get("think_text", "")
@@ -3100,6 +3214,10 @@ def run_rem_sandbox(
             soft_sim_thresh=rt.profile["rem_soft_sim_threshold"],
             extreme_sim_thresh=rt.profile["rem_extreme_sim_threshold"],
             low_ent_thresh=rt.profile["rem_low_ent_threshold"],
+            intra_tick_loop=bool(cap.get("intra_tick_loop", False)),
+            intra_tick_detail=cap.get("intra_tick_loop_detail", ""),
+            decode_steps=cap.get("decode_steps_captured"),
+            collapse_ent_thresh=min(0.08, float(rt.profile.get("wake_collapse_ent_threshold", 0.09))),
         )
 
         if stag_class == "focused_deep_dive":
@@ -3107,6 +3225,7 @@ def run_rem_sandbox(
 
         pivot_tag = " [MUTED PIVOT]" if is_muted_pivot else ""
         focus_tag = " [DEEP-DIVE]" if stag_class == "focused_deep_dive" else ""
+        loop_tag = " [LOOP-KILL]" if cap.get("intra_tick_loop") else ""
         post_tag = (
             f" | post_pull={fmt_opt(shadow_pull_post)} delta={fmt_opt(delta_norm)}"
             if cap["post_steering_available"] else ""
@@ -3115,7 +3234,7 @@ def run_rem_sandbox(
             f" | span={tick_span} ({tick_think_steps}t/{tick_ans_steps}a)"
             if tick_span != "full_decode" else ""
         )
-        print(f"  [REM Tick {tick_idx}/{ticks} | alpha={applied_alpha:.2f}{pivot_tag}{focus_tag}]")
+        print(f"  [REM Tick {tick_idx}/{ticks} | alpha={applied_alpha:.2f}{pivot_tag}{focus_tag}{loop_tag}]")
         if tick_think_unclosed:
             print(f"    [Unclosed thinking trace at {cap['decode_steps_captured']} dec — raise /remtokens]")
         else:
@@ -3145,6 +3264,7 @@ def run_rem_sandbox(
             "raw_logit_entropy": round_opt(cap["raw_logit_entropy"]),
             "bigram_overlap": round_opt(bigram_overlap),
             "stagnation_class": stag_class,
+            "intra_tick_loop": bool(cap.get("intra_tick_loop", False)),
             "text": tick_text,
             "think_text": tick_think_text,
         })
