@@ -1159,6 +1159,49 @@ class ThinkAwareStreamer:
         self._write("\n")
 
 
+def select_sensor_layer(config, num_layers):
+    """
+    v5.5 Hybrid-Attention Sensor Snap:
+      - Default depth is int(num_layers * 2 / 3) (1-based hidden_states index; hook_block_idx = sensor - 1).
+      - On sparse-global hybrid models (e.g., gemma3_text 5:1 sliding/full attention where full_attention
+        layers are < 1/3 of total layers), snaps to the nearest full_attention block within +/-4 layers
+        so Post-Hoc and Gen-Time telemetry read global context instead of a local sliding window.
+      - Uniform-attention models and 1:1 alternating models (Gemma 2 2B) keep exact int(num_layers * 2 / 3).
+    Returns: (sensor_layer_1based, hook_block_idx_0based, note_str)
+    """
+    base_layer = max(1, int(num_layers * 2 / 3))
+    base_idx = base_layer - 1
+
+    layer_types = getattr(config, "layer_types", None)
+    if not layer_types:
+        pat = getattr(config, "sliding_window_pattern", None)
+        if isinstance(pat, int) and pat >= 3:
+            layer_types = [
+                "sliding_attention" if ((i + 1) % pat) else "full_attention"
+                for i in range(num_layers)
+            ]
+
+    if isinstance(layer_types, (list, tuple)) and len(layer_types) == num_layers:
+        full_idxs = [i for i, lt in enumerate(layer_types) if "full" in str(lt).lower()]
+        sliding_idxs = [i for i, lt in enumerate(layer_types) if "sliding" in str(lt).lower()]
+        # Only snap when hybrid AND full_attention layers are sparse (e.g., Gemma 3 5:1, not Gemma 2 1:1)
+        if full_idxs and sliding_idxs and (len(full_idxs) * 3 <= num_layers):
+            if base_idx not in full_idxs:
+                candidates = [i for i in full_idxs if abs(i - base_idx) <= 4]
+                if candidates:
+                    # Prefer closest; break ties slightly deeper (higher index)
+                    best_idx = min(candidates, key=lambda i: (abs(i - base_idx), -i))
+                    return (
+                        best_idx + 1,
+                        best_idx,
+                        f"global-snap from L{base_layer} (sliding->full_attention)",
+                    )
+            else:
+                return base_layer, base_idx, "default ~2/3 (full_attention)"
+
+    return base_layer, base_idx, "default ~2/3"
+
+
 class OneirosRuntime:
     """Unified multi-model PyTorch runtime (HF Hub + local GGUF via transformers)."""
     def __init__(self, model_arg="qwen", dtype_name="auto", enable_thinking=False, num_threads=None):
@@ -1216,6 +1259,7 @@ class OneirosRuntime:
         self.thinking_kwarg = self.thinking_caps["thinking_kwarg"]
         self.is_thinking_model = self.thinking_caps["is_thinking_model"]
         self.rem_think_enabled = bool(self.is_thinking_model)
+        self.rem_think_stream_on = False
         self.think_open_id = self.thinking_caps["think_open_id"]
         self.think_close_id = self.thinking_caps["think_close_id"]
         self.last_prompt_prefilled_think = False
@@ -1235,8 +1279,9 @@ class OneirosRuntime:
 
         # Auto-scale target layer to ~2/3 depth (Layer 16/24 Qwen; Layer 17/26 Gemma 2 2B)
         self.num_layers = self.model.config.num_hidden_layers
-        self.sensor_layer = int(self.num_layers * 2 / 3)
-        self.hook_block_idx = self.sensor_layer - 1
+        self.sensor_layer, self.hook_block_idx, self.sensor_layer_note = select_sensor_layer(
+            self.model.config, self.num_layers
+        )
         self.actual_dtype = str(next(self.model.parameters()).dtype)
         self.posthoc_call_count = 0
         self._posthoc_vec_cache = {}  # v5.3 P3: RAM vector cache for O(1) Gatekeeper comparisons
@@ -1277,7 +1322,7 @@ class OneirosRuntime:
         )
         print(
             f"Auto-selected sensor/hook depth: Layer {self.sensor_layer} "
-            f"(block index {self.hook_block_idx}) | Hook Mode: Gen-Only (Mode C, Step-0 guarded) | "
+            f"(block index {self.hook_block_idx}, {self.sensor_layer_note}) | Hook Mode: Gen-Only (Mode C, Step-0 guarded) | "
             f"Profile: {self.profile['name']} | Thinking: {think_tag} | EOS IDs: {self.eos_ids}"
         )
 
@@ -1289,6 +1334,7 @@ class OneirosRuntime:
         self.posthoc_baseline_hum = torch.stack(
             [self.inspect_text_posthoc(t)[0] for t in POSTHOC_CALIBRATION_TEXTS]
         ).mean(dim=0)
+        self._auto_calibrate_profile_thresholds()
         self.calibration_seconds = time.perf_counter() - t_cal_start
         self.posthoc_call_count = 0  # Reset counter after startup calibration
         print(f"Startup calibration complete in {self.calibration_seconds:.2f}s.")
@@ -1638,7 +1684,138 @@ class OneirosRuntime:
 
         if not pooled_vecs:
             raise RuntimeError("Failed to calibrate generation-time baseline_hum (no decode steps captured).")
+        self._cal_gen_raw_vecs = pooled_vecs
         return torch.stack(pooled_vecs).mean(dim=0)
+
+    def _auto_calibrate_profile_thresholds(self):
+        """
+        v5.5 Startup Auto-Calibration:
+          1. Post-Hoc probe (<0.2s): checks repeat-vs-shift separation at sensor_layer and adjusts
+             gatekeeper_dup_threshold only if the static threshold sits too close to or above near-repeat.
+          2. Gen-Time probe (2 short paraphrases reusing CALIBRATION_PROMPTS[0..1] vectors): measures
+             live near-repeat tightness and auto-lifts wake_extreme_sim_threshold / rem_extreme_sim_threshold
+             so tight 3B-4B models (SmolLM3, Qwen3-4B, Gemma-3-4B) do not false-halt on fresh prose.
+          3. Large non-thinking instruct floor (>= 32 layers): protects sharp fluent prose (ent 0.18-0.45).
+        """
+        adjustments = []
+        metrics = {
+            "posthoc_near_rep": None,
+            "posthoc_shift": None,
+            "posthoc_gap": None,
+            "gen_near_rep": None,
+            "gen_shift": None,
+            "gen_gap": None,
+            "adjustments": adjustments,
+        }
+
+        # --- 1. Post-Hoc Gatekeeper Geometry Probe ---
+        try:
+            ph_src = self.inspect_text_posthoc("The storm rages outside the lighthouse.")[0] - self.posthoc_baseline_hum
+            ph_rep = self.inspect_text_posthoc("The storm rages outside the lighthouse, relentless and loud.")[0] - self.posthoc_baseline_hum
+            ph_shf = self.inspect_text_posthoc("How do you bake a sourdough loaf from scratch?")[0] - self.posthoc_baseline_hum
+            ph_sim_rep = cosine_sim(ph_src, ph_rep)
+            ph_sim_shf = cosine_sim(ph_src, ph_shf)
+            if ph_sim_rep is not None and ph_sim_shf is not None:
+                ph_gap = ph_sim_rep - ph_sim_shf
+                metrics["posthoc_near_rep"] = round(ph_sim_rep, 4)
+                metrics["posthoc_shift"] = round(ph_sim_shf, 4)
+                metrics["posthoc_gap"] = round(ph_gap, 4)
+
+                cur_gk = float(self.profile["gatekeeper_dup_threshold"])
+                if cur_gk > (ph_sim_rep - 0.06) and ph_gap >= 0.12:
+                    new_gk = round(max(0.45, min(0.85, ph_sim_shf + 0.70 * ph_gap)), 2)
+                    if new_gk != cur_gk:
+                        self.profile["gatekeeper_dup_threshold"] = new_gk
+                        adjustments.append(f"gk_dup {cur_gk:.2f}->{new_gk:.2f}")
+        except Exception as exc:
+            metrics["posthoc_error"] = str(exc)
+
+        # --- 2. Gen-Time Lock-Ceiling Probe (2 paraphrases + free shift baseline) ---
+        try:
+            raw_cal_vecs = getattr(self, "_cal_gen_raw_vecs", None) or []
+            centered_cal = [v - self.gen_baseline_hum for v in raw_cal_vecs if v is not None]
+
+            # Free topic-shift baseline: mean off-diagonal cosine among the 8 distinct neutral prompts
+            if len(centered_cal) >= 2:
+                shift_sims = []
+                for i in range(len(centered_cal)):
+                    for j in range(i + 1, len(centered_cal)):
+                        s = cosine_sim(centered_cal[i], centered_cal[j])
+                        if s is not None:
+                            shift_sims.append(s)
+                if shift_sims:
+                    metrics["gen_shift"] = round(sum(shift_sims) / len(shift_sims), 4)
+
+            paraphrase_probes = [
+                (0, "Write one brief neutral sentence about a Tuesday meeting in the conference room."),
+                (1, "Write one brief neutral sentence about the boiling point of water at sea level."),
+            ]
+            rep_sims = []
+            for base_idx, p_text in paraphrase_probes:
+                if base_idx < len(centered_cal):
+                    fmt = self.format_chat_prompt(
+                        "You are a concise, neutral assistant.",
+                        [],
+                        p_text,
+                        allow_thinking=self.should_think_for_phase("calibration"),
+                    )
+                    cap = self.generate_with_capture(
+                        gen_inputs=self.tokenize_prompt(fmt),
+                        steering_vec=None,
+                        alpha=0.0,
+                        max_new_tokens=CALIBRATION_MAX_NEW_TOKENS,
+                        do_sample=False,
+                        prompt_prefilled_think=self.last_prompt_prefilled_think,
+                    )
+                    if cap["vec_pre_raw"] is not None:
+                        p_centered = cap["vec_pre_raw"] - self.gen_baseline_hum
+                        s_rep = cosine_sim(centered_cal[base_idx], p_centered)
+                        if s_rep is not None:
+                            rep_sims.append(s_rep)
+
+            if rep_sims:
+                gen_near_rep = max(rep_sims)
+                metrics["gen_near_rep"] = round(gen_near_rep, 4)
+                if metrics["gen_shift"] is not None:
+                    metrics["gen_gap"] = round(gen_near_rep - metrics["gen_shift"], 4)
+
+                base_w_lock = float(self.profile["wake_extreme_sim_threshold"])
+                base_r_lock = float(self.profile["rem_extreme_sim_threshold"])
+                auto_w_lock = round(min(0.98, max(base_w_lock, gen_near_rep + 0.02)), 2)
+                rem_margin = 0.04 if gen_near_rep >= 0.93 else 0.02
+                auto_r_lock = round(min(0.99, max(base_r_lock, gen_near_rep + rem_margin)), 2)
+
+                if auto_w_lock > base_w_lock:
+                    self.profile["wake_extreme_sim_threshold"] = auto_w_lock
+                    adjustments.append(f"wake_lock {base_w_lock:.2f}->{auto_w_lock:.2f}")
+                if auto_r_lock > base_r_lock:
+                    self.profile["rem_extreme_sim_threshold"] = auto_r_lock
+                    adjustments.append(f"rem_lock {base_r_lock:.2f}->{auto_r_lock:.2f}")
+        except Exception as exc:
+            metrics["gen_error"] = str(exc)
+
+        # --- 3. Sharp 3B-4B+ Non-Thinking Instruct Entropy Protection ---
+        if (not self.is_thinking_model) and self.num_layers >= 32:
+            cur_we = float(self.profile["wake_collapse_ent_threshold"])
+            if cur_we > 0.14:
+                self.profile["wake_collapse_ent_threshold"] = 0.14
+                adjustments.append(f"wake_ent {cur_we:.2f}->0.14")
+            cur_wce = float(self.profile["wake_compound_ent_threshold"])
+            if cur_wce > 0.35:
+                self.profile["wake_compound_ent_threshold"] = 0.35
+                adjustments.append(f"wake_comp_ent {cur_wce:.2f}->0.35")
+            cur_re = float(self.profile["rem_low_ent_threshold"])
+            if cur_re > 0.35:
+                self.profile["rem_low_ent_threshold"] = 0.35
+                adjustments.append(f"rem_ent {cur_re:.2f}->0.35")
+
+        self.autocal_metrics = metrics
+        adj_str = ", ".join(adjustments) if adjustments else "profile defaults optimal (no overrides)"
+        print(
+            f"  [Auto-Cal v5.5] Post-Hoc rep/shift={fmt_opt(metrics['posthoc_near_rep'])}/{fmt_opt(metrics['posthoc_shift'])} | "
+            f"Gen-Time rep/shift={fmt_opt(metrics['gen_near_rep'])}/{fmt_opt(metrics['gen_shift'])} | "
+            f"Tuning: {adj_str}"
+        )
 
 
 # =========================================================================
@@ -1791,19 +1968,27 @@ def format_memory_snapshot(memory_store, approved_rem_notes, promoted_rem_notes,
     return "\n".join(lines)
 
 
-def format_rem_snapshot(rem_records, rem_log_file, compact=True, tick_max_chars=DEFAULT_DREAM_CONTEXT_CHARS):
+def format_rem_snapshot(
+    rem_records,
+    rem_log_file,
+    compact=True,
+    tick_max_chars=DEFAULT_DREAM_CONTEXT_CHARS,
+    include_think=False,
+):
     """
-    v5.4:
+    v5.4.1:
       - Always emits explicit rem_id=R# key syntax so models never report Experiment ID as Unknown.
       - compact=True (default for /show remlog): concise header + run stats + tick summary + synthesis + GK.
-      - compact=False (for targeted /show R# or /show remlog full): per-tick telemetry & post-</think>
-        reflections clipped to tick_max_chars (or unclipped when tick_max_chars=None via /dreamcontext full).
-      - Raw REM think_text is strictly archived in rem_log and NEVER emitted in Wake snapshots.
+      - compact=False (for targeted /show R# or /show remlog full): per-tick telemetry & reflections
+        clipped to tick_max_chars (or unclipped when tick_max_chars=None via /dreamcontext full).
+      - When include_think=True (toggled via /remthink stream on), also emits each tick's archived
+        think_text clearly labeled under [Tick N Thinking], obeying tick_max_chars (/dreamcontext).
     """
     if not rem_records:
         return f"REMLOG SNAPSHOT ({rem_log_file}): No REM records recorded yet."
     ctx_tag = "full" if tick_max_chars is None else f"{tick_max_chars}ch"
-    mode_tag = "compact" if compact else f"full, dreamcontext={ctx_tag}"
+    think_tag = ", +think" if (not compact and include_think) else ""
+    mode_tag = "compact" if compact else f"full, dreamcontext={ctx_tag}{think_tag}"
     lines = [f"REMLOG SNAPSHOT ({len(rem_records)} record(s), {mode_tag} view from {rem_log_file}):"]
     for r in rem_records:
         lines.append(
@@ -1836,6 +2021,7 @@ def format_rem_snapshot(rem_records, rem_log_file, compact=True, tick_max_chars=
         else:
             for t in ticks_list:
                 raw_t_text = " ".join((t.get("text") or "").split())
+                raw_think = " ".join((t.get("think_text") or "").split())
                 shown_t_text = (
                     raw_t_text
                     if tick_max_chars is None
@@ -1849,6 +2035,16 @@ def format_rem_snapshot(rem_records, rem_log_file, compact=True, tick_max_chars=
                     f"samp_ent={t.get('sampling_entropy')}, overlap={t.get('bigram_overlap')}{span_note} | "
                     f"\"{shown_t_text}\""
                 )
+                if include_think and raw_think:
+                    shown_think = (
+                        raw_think
+                        if tick_max_chars is None
+                        else make_snippet(raw_think, int(tick_max_chars))
+                    )
+                    unclosed_note = " (unclosed)" if t.get("think_unclosed") else ""
+                    lines.append(
+                        f"    [Tick {t.get('tick')} Thinking{unclosed_note}]: \"{shown_think}\""
+                    )
         lines.append(f"  Final Synthesis: \"{r.get('candidate_insight', '')}\"")
         lines.append(
             f"  Gatekeeper: decision={r.get('gatekeeper_decision')}, approved={r.get('approved')}, "
@@ -3004,7 +3200,25 @@ def distill_rem_transcript(rt, seed_text, tick_records):
     """
     lines = []
     for t in tick_records:
-        lines.append(f"[Tick {t['tick']} | alpha={t['applied_alpha']:.2f}]: {make_snippet(t['text'], 220)}")
+        body = (t.get("text") or "").strip()
+        think_fb = " ".join((t.get("think_text") or "").split())
+        tail_fb = (think_fb if len(think_fb) <= 280 else ("..." + think_fb[-277:])) if think_fb else ""
+        if body and len(body.split()) >= 8:
+            lines.append(
+                f"[Tick {t['tick']} | alpha={t['applied_alpha']:.2f}]: {make_snippet(body, 220)}"
+            )
+        elif body and tail_fb:
+            lines.append(
+                f"[Tick {t['tick']} | alpha={t['applied_alpha']:.2f} | brief_ans+think]: {tail_fb} -> {body}"
+            )
+        elif tail_fb:
+            lines.append(
+                f"[Tick {t['tick']} | alpha={t['applied_alpha']:.2f} | unclosed_think]: {tail_fb}"
+            )
+        else:
+            lines.append(
+                f"[Tick {t['tick']} | alpha={t['applied_alpha']:.2f}]: {make_snippet(body, 220) if body else '(no text)'}"
+            )
     transcript = "\n".join(lines) if lines else "(empty REM transcript)"
 
     system_msg = (
@@ -3054,7 +3268,7 @@ def run_rem_sandbox(
     rt, memory_store, chat_history, vector_buffer, session_id,
     ticks=REM_DEFAULT_TICKS, dream_alpha=REM_DEFAULT_ALPHA, custom_seed=None,
     gatekeeper_mode="auto", dev_log_path=None, rem_log_path=None,
-    tick_capture_fn=None, distiller_fn=None, tick_max_tokens=None
+    tick_capture_fn=None, distiller_fn=None, tick_max_tokens=None, stream_thinking=None
 ):
     """
     Phase 3.3 Air-Gapped REM Sandbox:
@@ -3077,6 +3291,11 @@ def run_rem_sandbox(
     seed_vec, seed_vec_mode, seed_turn_ids, seed_pair_sim = select_rem_seed_vector(vector_buffer)
     warn_alpha = rt.profile["rem_high_alpha_warning"]
     rem_allow_think = rt.should_think_for_phase("rem_tick")
+    eff_rem_stream = (
+        bool(getattr(rt, "rem_think_stream_on", False))
+        if stream_thinking is None
+        else bool(stream_thinking)
+    )
     default_rem_cap = (
         int(rt.profile.get("rem_tick_max_tokens", REM_TICK_MAX_TOKENS))
         if rem_allow_think
@@ -3091,7 +3310,7 @@ def run_rem_sandbox(
     print(
         f"\n--- [PHASE 3.4: REM SANDBOX ({rem_id}) | {ticks} tick(s) | "
         f"alpha={dream_alpha:.2f} | max_tok={eff_tick_tokens} | "
-        f"think={'ON' if rem_allow_think else 'OFF'} | seed={seed_source}] ---"
+        f"think={('ON(stream)' if eff_rem_stream else 'ON') if rem_allow_think else ('OFF(stream)' if eff_rem_stream else 'OFF')} | seed={seed_source}] ---"
     )
     if dream_alpha > warn_alpha:
         print(f"  [Warning] dream_alpha={dream_alpha:.2f} exceeds profile advisory ({warn_alpha:.2f}); expect high drift.")
@@ -3157,6 +3376,21 @@ def run_rem_sandbox(
         )
         gen_inputs = rt.tokenize_prompt(formatted)
 
+        live_stream_active = bool(eff_rem_stream and tick_capture_fn is None)
+        rem_streamer = None
+        if live_stream_active:
+            live_pivot_tag = " [MUTED PIVOT]" if is_muted_pivot else ""
+            print(f"  [REM Tick {tick_idx}/{ticks} | alpha={applied_alpha:.2f}{live_pivot_tag} | STREAM]")
+            if rem_allow_think and rt.is_thinking_model:
+                rem_streamer = ThinkAwareStreamer(
+                    rt.tokenizer,
+                    prompt_prefilled_think=rt.last_prompt_prefilled_think,
+                    stream_thinking=True,
+                    think_close_id=rt.think_close_id,
+                )
+            else:
+                print("    ", end="", flush=True)
+                rem_streamer = TextStreamer(rt.tokenizer, skip_prompt=True, skip_special_tokens=True)
         if tick_capture_fn is not None:
             cap = tick_capture_fn(
                 rt, tick_idx, gen_inputs, applied_vec, applied_alpha, is_muted_pivot
@@ -3171,6 +3405,7 @@ def run_rem_sandbox(
                 temperature=REM_TEMPERATURE,
                 top_p=REM_TOP_P,
                 repetition_penalty=REM_REPETITION_PENALTY,
+                streamer=rem_streamer,
                 prompt_prefilled_think=rt.last_prompt_prefilled_think,
                 enable_loop_stopper=True,
             )
@@ -3206,7 +3441,23 @@ def run_rem_sandbox(
             (cap["vec_post_raw"] - cap["vec_pre_raw"]).norm().item()
             if (cap["vec_post_raw"] is not None and cap["vec_pre_raw"] is not None) else None
         )
-        bigram_overlap = compute_bigram_overlap(prev_tick_text, tick_text) if prev_tick_text else None
+        tick_think_clean = " ".join((tick_think_text or "").split())
+        tick_think_tail = (
+            (tick_think_clean if len(tick_think_clean) <= 280 else ("..." + tick_think_clean[-277:]))
+            if tick_think_clean
+            else ""
+        )
+        if tick_text and len(tick_text.split()) >= 8:
+            tick_continuity_text = tick_text
+        elif tick_text and tick_think_tail:
+            tick_continuity_text = f"{tick_think_tail} {tick_text}"
+        else:
+            tick_continuity_text = tick_text or tick_think_tail
+        bigram_overlap = (
+            compute_bigram_overlap(prev_tick_text, tick_continuity_text)
+            if (prev_tick_text and tick_continuity_text)
+            else None
+        )
         is_stagnant, stag_class, stag_detail = evaluate_rem_stagnation(
             tick_sim,
             cap["sampling_entropy"],
@@ -3234,11 +3485,18 @@ def run_rem_sandbox(
             f" | span={tick_span} ({tick_think_steps}t/{tick_ans_steps}a)"
             if tick_span != "full_decode" else ""
         )
-        print(f"  [REM Tick {tick_idx}/{ticks} | alpha={applied_alpha:.2f}{pivot_tag}{focus_tag}{loop_tag}]")
-        if tick_think_unclosed:
-            print(f"    [Unclosed thinking trace at {cap['decode_steps_captured']} dec — raise /remtokens]")
+        if live_stream_active:
+            if focus_tag:
+                print(f"    [REM Tick {tick_idx}/{ticks}{focus_tag}]")
+            if tick_think_unclosed and tick_think_tail:
+                print("    [Unclosed-Think Continuity] Carrying tail of thinking trace into next tick & REM synthesis.")
         else:
-            print(f"    \"{tick_text}\"")
+            print(f"  [REM Tick {tick_idx}/{ticks} | alpha={applied_alpha:.2f}{pivot_tag}{focus_tag}]")
+            if tick_think_unclosed:
+                fb_note = " (carrying think tail into next tick & synthesis)" if tick_think_tail else ""
+                print(f"    [Unclosed thinking trace at {cap['decode_steps_captured']} dec — raise /remtokens{fb_note}]")
+            else:
+                print(f'    "{tick_text}"')
         print(
             f"    [REM-Telemetry ({cap['capture_status']}, {cap['decode_steps_captured']} dec{span_tag})] "
             f"tick_sim={fmt_opt(tick_sim)} | pull={fmt_opt(shadow_pull_pre)} | "
@@ -3302,7 +3560,7 @@ def run_rem_sandbox(
                 current_steer_vec = vec_pre_centered
             else:
                 current_steer_vec = 0.5 * (seed_vec + vec_pre_centered)
-        prev_tick_text = tick_text or seed_text
+        prev_tick_text = tick_continuity_text or seed_text
 
     tick_posthoc_calls = rt.posthoc_call_count - posthoc_before_ticks
 
@@ -3373,10 +3631,10 @@ def run_rem_sandbox(
 def run_calibration_diagnostic(rt):
     """Measure live post-hoc & generation-time repeat-vs-shift cosine geometry + CPU wall-clock speed."""
     print("\n=========================================================================")
-    print(f"  ONEIROS LOOM v5.4 — MODEL CALIBRATION DIAGNOSTIC ({rt.model_label})")
+    print(f"  ONEIROS LOOM v5.5 — MODEL CALIBRATION DIAGNOSTIC ({rt.model_label})")
     print(
         f"  Arch: {rt.model_type} | Layers: {rt.num_layers} | Sensor: L{rt.sensor_layer} "
-        f"(idx {rt.hook_block_idx}) | Hidden: {rt.model.config.hidden_size} | "
+        f"(idx {rt.hook_block_idx}, {getattr(rt, 'sensor_layer_note', 'default')}) | Hidden: {rt.model.config.hidden_size} | "
         f"dtype: {rt.actual_dtype} | CPU threads: {rt.cpu_threads}"
     )
     print("=========================================================================")
@@ -3446,6 +3704,8 @@ def run_calibration_diagnostic(rt):
         f"Gen-Time Speed={tok_per_sec:.2f} tok/s ({total_gen_tokens} tok in {gen_elapsed:.2f}s) | "
         f"Threads={rt.cpu_threads}"
     )
+    ac_adj = (getattr(rt, "autocal_metrics", None) or {}).get("adjustments") or []
+    print(f"  [Auto-Cal v5.5] {', '.join(ac_adj) if ac_adj else 'profile defaults optimal'}")
     print(
         f"  [Active Profile '{rt.profile['name']}' | Think={rt.thinking_mode}] "
         f"loop={rt.profile['self_loop_threshold']} | "
@@ -3477,7 +3737,7 @@ def run_regression_suite(rt):
                isolation, reasoning profile & sharp-entropy brake, ThinkAwareStreamer + /dreamcontext + budgets)
     """
     print("\n=========================================================================")
-    print(f"  ONEIROS LOOM v5.4 — CONTROLLED REGRESSION TEST SUITE (36 CHECKS | {rt.profile['name']})")
+    print(f"  ONEIROS LOOM v5.5 — CONTROLLED REGRESSION TEST SUITE (36 CHECKS | {rt.profile['name']})")
     print("=========================================================================")
     results = []
 
@@ -4477,7 +4737,7 @@ def run_regression_suite(rt):
 # =========================================================================
 def parse_cli_args(argv=None):
     parser = argparse.ArgumentParser(
-        description="Oneiros Loom v5.4 — Multi-Model Wake/NREM/REM Runtime (Universal Reasoning Adapter)"
+        description="Oneiros Loom v5.5 — Multi-Model Wake/NREM/REM Runtime (Universal Reasoning Adapter)"
     )
     parser.add_argument(
         "--model", default="qwen",
@@ -4502,6 +4762,33 @@ def parse_cli_args(argv=None):
     parser.add_argument(
         "--think", action="store_true",
         help="Enable Wake thinking mode on reasoning models (default: off; REM ticks think automatically)",
+    )
+    parser.add_argument(
+        "--think-stream",
+        action="store_true",
+        help="Stream Wake <think> traces live from startup (same as /think stream on)",
+    )
+    parser.add_argument(
+        "--rem-stream",
+        action="store_true",
+        help="Stream REM ticks live & include [Tick N Thinking] in /show R# (same as /remthink stream on)",
+    )
+    parser.add_argument(
+        "--no-remthink",
+        action="store_true",
+        help="Disable <think> during REM ticks on reasoning models from startup (same as /remthink off)",
+    )
+    parser.add_argument(
+        "--rem-tokens",
+        type=int,
+        default=None,
+        help="Pin startup REM tick token cap (50-2048; same as /remtokens <N>)",
+    )
+    parser.add_argument(
+        "--dream-context",
+        type=str,
+        default=None,
+        help="Startup /dreamcontext snapshot width: 'default', 'full', or integer 80-4000",
     )
     return parser.parse_args(argv)
 
@@ -4545,6 +4832,31 @@ def main():
     rem_tick_max_tokens = int(rt.profile.get("rem_tick_max_tokens", REM_TICK_MAX_TOKENS))
     user_custom_rem_tokens = None
     dream_context_chars = DEFAULT_DREAM_CONTEXT_CHARS
+    # v5.5 Startup CLI Overrides (Colab Control Panel + Local Flags)
+    _cli_startup_notes = []
+    if getattr(args, "rem_stream", False):
+        rt.rem_think_stream_on = True
+        _cli_startup_notes.append("REM stream=ON")
+    if getattr(args, "think_stream", False) and rt.is_thinking_model:
+        think_stream_on = True
+        _cli_startup_notes.append("Wake think stream=ON")
+    if getattr(args, "no_remthink", False) and rt.is_thinking_model:
+        rt.rem_think_enabled = False
+        if user_custom_rem_tokens is None:
+            rem_tick_max_tokens = REM_TICK_MAX_TOKENS
+        _cli_startup_notes.append("REM think=OFF")
+    if getattr(args, "rem_tokens", None) is not None:
+        user_custom_rem_tokens = clamp_rem_tokens(args.rem_tokens)
+        rem_tick_max_tokens = user_custom_rem_tokens
+        _cli_startup_notes.append(f"REM cap={rem_tick_max_tokens} tok")
+    if getattr(args, "dream_context", None):
+        try:
+            dream_context_chars, _dc_lbl = parse_dream_context_arg(args.dream_context)
+            _cli_startup_notes.append(f"DreamContext={_dc_lbl}")
+        except ValueError:
+            print(f"  [Warning] Ignoring invalid --dream-context: {args.dream_context!r}")
+    if _cli_startup_notes:
+        print(f"  [Startup CLI] {' | '.join(_cli_startup_notes)}")
     max_new_tokens = resolve_wake_token_budget(
         rt.profile, wake_think_on=rt.should_think_for_phase("wake"), user_custom_tokens=user_custom_tokens
     )
@@ -4572,7 +4884,7 @@ def main():
     wake_think_lbl = "ON" if rt.should_think_for_phase("wake") else "OFF"
     rem_think_lbl = "ON" if rt.should_think_for_phase("rem_tick") else "OFF"
     print("\n=========================================================================")
-    print("  ONEIROS LOOM — WAKE LOOP v5.4 (UNIVERSAL REASONING ADAPTER + HARDENED)")
+    print("  ONEIROS LOOM — WAKE LOOP v5.5 (UNIVERSAL REASONING ADAPTER + HARDENED)")
     print(
         f"  Session: {session_id} | Model: {rt.model_label} ({rt.actual_dtype}, {rt.cpu_threads} thr) | "
         f"Layer {rt.sensor_layer}/{rt.num_layers}"
@@ -4610,7 +4922,7 @@ def main():
         f"  DevLog: {rt.dev_log_file} | RemLog: {rt.rem_log_file} (clean slate, per-model isolated)"
     )
     print(
-        "  Commands: /think <on|off|show|stream on|off>, /remthink <on|off>, /remtokens <50-2048|default>,\n"
+        "  Commands: /think <on|off|show|stream on|off>, /remthink <on|off|stream on|off>, /remtokens <50-2048|default>,\n"
         "            /dreamcontext <80-4000|full|default>, /tokens <50-2048|default>,\n"
         "            /rem [ticks] [alpha] [seed], /remlog [n], /promote <R#|list|clear>,\n"
         "            /show <memory|remlog [full] [n]|log [n]|R#|list|clear>, /history <2-40>,\n"
@@ -4747,12 +5059,47 @@ def main():
 
         if lower == "/remthink" or lower.startswith("/remthink "):
             parts = lower.split()
-            if not rt.is_thinking_model:
-                print(f"  [Think] '{rt.model_label}' has no native <think> capability (mode=none); REM ticks stay standard.\n")
+            if len(parts) >= 2 and parts[1] == "stream":
+                if len(parts) == 2:
+                    st_s = "ON" if getattr(rt, "rem_think_stream_on", False) else "OFF"
+                    print(
+                        f"  [Think] REM live streaming & /show R# thinking traces: {st_s}\n"
+                        "  [Usage] /remthink stream on | /remthink stream off\n"
+                    )
+                elif parts[2] in ("on", "off"):
+                    rt.rem_think_stream_on = (parts[2] == "on")
+                    st_s = "ON" if rt.rem_think_stream_on else "OFF"
+                    if rt.is_thinking_model:
+                        detail = (
+                            "streams [Thinking] + reflection live during /rem AND includes REM thinking in "
+                            "/show R# & /show remlog full (obeying /dreamcontext)"
+                            if rt.rem_think_stream_on
+                            else "hidden during /rem; /show R# omits raw REM thinking traces"
+                        )
+                    else:
+                        detail = (
+                            "streams live REM tick prose token-by-token during /rem"
+                            if rt.rem_think_stream_on
+                            else "prints completed REM ticks after each tick finishes"
+                        )
+                    print(f"  [Think] REM live stream: {st_s} ({detail})\n")
+                else:
+                    print("  [Usage] /remthink stream <on|off>\n")
+            elif not rt.is_thinking_model:
+                st_s = "ON" if getattr(rt, "rem_think_stream_on", False) else "OFF"
+                print(
+                    f"  [Think] '{rt.model_label}' has no native <think> capability (mode=none); REM ticks stay standard.\n"
+                    f"  [Think] REM live prose stream is currently {st_s} (use /remthink stream on|off).\n"
+                )
             elif len(parts) == 1:
                 r_st = "ON" if rt.should_think_for_phase("rem_tick") else "OFF"
+                st_s = "ON" if getattr(rt, "rem_think_stream_on", False) else "OFF"
                 pin_note = "pinned" if user_custom_rem_tokens is not None else "auto"
-                print(f"  [Think] REM thinking: {r_st} | Tick Cap: {rem_tick_max_tokens} tok ({pin_note})\n  [Usage] /remthink on | /remthink off\n")
+                print(
+                    f"  [Think] REM thinking: {r_st} | Tick Cap: {rem_tick_max_tokens} tok ({pin_note}) | "
+                    f"REM Stream & Snapshot Think: {st_s}\n"
+                    "  [Usage] /remthink on | /remthink off | /remthink stream on|off\n"
+                )
             elif parts[1] in ("on", "off"):
                 want_rem_on = (parts[1] == "on")
                 rt.rem_think_enabled = want_rem_on
@@ -4766,7 +5113,7 @@ def main():
                 r_lbl = "ON" if want_rem_on else "OFF"
                 print(f"  [Think] REM thinking: {r_lbl} | Tick Cap: {rem_tick_max_tokens} tok{pin_note}\n")
             else:
-                print("  [Usage] /remthink <on|off>\n")
+                print("  [Usage] /remthink <on|off|stream on|off>\n")
             continue
         if lower == "/remtokens" or lower.startswith("/remtokens "):
             parts = user_text.split()
@@ -4923,7 +5270,7 @@ def main():
                 "\n"
                 + format_rem_snapshot(
                     recs, rt.rem_log_file, compact=False, tick_max_chars=dream_context_chars
-                )
+                , include_think=bool(getattr(rt, "rem_think_stream_on", False)))
                 + "\n"
             )
             continue
@@ -5002,7 +5349,7 @@ def main():
                 recs = read_rem_log(limit=n, path=rt.rem_log_file)
                 content = format_rem_snapshot(
                     recs, rt.rem_log_file, compact=compact_view, tick_max_chars=dream_context_chars
-                )
+                , include_think=bool(getattr(rt, "rem_think_stream_on", False)))
                 mode_lbl = "full" if not compact_view else "compact"
                 pending_log_snapshots.append({"label": f"remlog:{mode_lbl}({len(recs)})", "content": content})
                 print(
@@ -5018,7 +5365,7 @@ def main():
                 else:
                     content = format_rem_snapshot(
                         matched, rt.rem_log_file, compact=False, tick_max_chars=dream_context_chars
-                    )
+                    , include_think=bool(getattr(rt, "rem_think_stream_on", False)))
                     lbl = "+".join(r["rem_id"] for r in matched)
                     pending_log_snapshots.append({"label": lbl, "content": content})
                     print(f"  [Show] Attached 1-turn read-only full REM snapshot ({lbl}) to your next Wake message.\n")
