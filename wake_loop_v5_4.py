@@ -1795,19 +1795,19 @@ class OneirosRuntime:
             metrics["gen_error"] = str(exc)
 
         # --- 3. Sharp 3B-4B+ Non-Thinking Instruct Entropy Protection ---
-        if (not self.is_thinking_model) and self.num_layers >= 32:
+        if (not self.is_thinking_model) and (self.num_layers >= 28 or getattr(self.model.config, "hidden_size", 0) >= 2560):
             cur_we = float(self.profile["wake_collapse_ent_threshold"])
             if cur_we > 0.14:
                 self.profile["wake_collapse_ent_threshold"] = 0.14
                 adjustments.append(f"wake_ent {cur_we:.2f}->0.14")
             cur_wce = float(self.profile["wake_compound_ent_threshold"])
             if cur_wce > 0.35:
-                self.profile["wake_compound_ent_threshold"] = 0.35
-                adjustments.append(f"wake_comp_ent {cur_wce:.2f}->0.35")
+                self.profile["wake_compound_ent_threshold"] = 0.28
+                adjustments.append(f"wake_comp_ent {cur_wce:.2f}->0.28")
             cur_re = float(self.profile["rem_low_ent_threshold"])
             if cur_re > 0.35:
-                self.profile["rem_low_ent_threshold"] = 0.35
-                adjustments.append(f"rem_ent {cur_re:.2f}->0.35")
+                self.profile["rem_low_ent_threshold"] = 0.30
+                adjustments.append(f"rem_ent {cur_re:.2f}->0.30")
 
         self.autocal_metrics = metrics
         adj_str = ", ".join(adjustments) if adjustments else "profile defaults optimal (no overrides)"
@@ -1821,8 +1821,822 @@ class OneirosRuntime:
 # =========================================================================
 # 3. PERSISTENT MEMORY, DEVLOG, REMLOG, READ-ONLY /show SNAPSHOTS & HELPERS
 # =========================================================================
+# --- v5.6 Personal Notepad, Archive Index & Lexical Overlap Helpers ---
+NOTEPAD_MAX_TOKENS = 500
+NOTEPAD_MAX_CHARS = 2400
+MAX_SELF_REFLECTIONS_IN_PROMPT = 4
+NOTEPAD_ARCHIVE_INDEX_DISPLAY = 10
+NOTEPAD_WORKSPACE_ROOT = "workspace"
+
+GATEKEEPER_STOPWORDS = {
+    "a", "an", "the", "and", "or", "but", "if", "then", "else", "for", "of", "to", "in",
+    "on", "at", "by", "from", "with", "about", "into", "through", "between", "within",
+    "without", "over", "under", "as", "is", "are", "was", "were", "be", "been", "being",
+    "have", "has", "had", "do", "does", "did", "can", "could", "may", "might", "must",
+    "shall", "should", "will", "would", "this", "that", "these", "those", "it", "its",
+    "they", "them", "their", "theirs", "he", "him", "his", "she", "her", "hers", "we",
+    "us", "our", "you", "your", "i", "me", "my", "which", "who", "whom", "whose", "what",
+    "where", "when", "why", "how", "while", "wherein", "whereas", "not", "no", "nor",
+    "only", "also", "more", "most", "less", "very", "just", "such", "than", "too", "both",
+    "each", "other", "some", "any", "all", "new", "prior", "current", "recent",
+}
+
+
+def compute_content_word_overlap(text_a, text_b):
+    """Jaccard overlap over non-stopword content tokens (>= 3 chars) to prevent tight-layer false vetoes."""
+    toks_a = {
+        w for w in re.findall(r"[a-z0-9']+", (text_a or "").lower())
+        if len(w) >= 3 and w not in GATEKEEPER_STOPWORDS
+    }
+    toks_b = {
+        w for w in re.findall(r"[a-z0-9']+", (text_b or "").lower())
+        if len(w) >= 3 and w not in GATEKEEPER_STOPWORDS
+    }
+    if not toks_a or not toks_b:
+        return 0.0
+    union = toks_a | toks_b
+    return len(toks_a & toks_b) / len(union) if union else 0.0
+
+
+def build_notepad_paths(slug, root_dir=NOTEPAD_WORKSPACE_ROOT):
+    """Per-model persistent personal notepad paths (separate folder, strictly read-only in REM)."""
+    clean = sanitize_slug(slug)
+    base_dir = os.path.join(root_dir, clean, "notepad")
+    return {
+        "slug": clean,
+        "dir": base_dir,
+        "active_file": os.path.join(base_dir, "active_notepad.md"),
+        "archive_dir": os.path.join(base_dir, "archive"),
+        "index_file": os.path.join(base_dir, "archive_index.json"),
+    }
+
+
+def _normalize_notepad_version(version_tag):
+    """Normalize '1', 'v1', 'v01', 'V02' -> 'v01', 'v02'."""
+    m = re.fullmatch(r"v?(\d+)", str(version_tag or "").strip(), flags=re.IGNORECASE)
+    if not m:
+        return None
+    return f"v{int(m.group(1)):02d}"
+
+
+def load_active_notepad(notepad_paths):
+    """Read active_notepad.md cleanly; return empty string if not created yet."""
+    if not notepad_paths:
+        return ""
+    path = notepad_paths.get("active_file")
+    if path and os.path.exists(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                return f.read().strip()
+        except OSError:
+            return ""
+    return ""
+
+
+def load_notepad_archive_index(notepad_paths):
+    """Read archive_index.json manifest of immutable archived notepad snapshots."""
+    if not notepad_paths:
+        return []
+    path = notepad_paths.get("index_file")
+    if path and os.path.exists(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, list):
+                return data
+        except (json.JSONDecodeError, OSError):
+            return []
+    return []
+
+
+def _next_archive_version_num(notepad_paths, index_entries):
+    max_num = 0
+    for entry in index_entries:
+        m = re.match(r"^v(\d+)$", str(entry.get("version", "")), flags=re.IGNORECASE)
+        if m:
+            max_num = max(max_num, int(m.group(1)))
+    arch_dir = notepad_paths.get("archive_dir")
+    if arch_dir and os.path.isdir(arch_dir):
+        for fname in os.listdir(arch_dir):
+            m = re.match(r"^v(\d+)\.md$", fname, flags=re.IGNORECASE)
+            if m:
+                max_num = max(max_num, int(m.group(1)))
+    return max_num + 1
+
+
+def save_notepad_revision(notepad_paths, new_text, trigger="manual /reflect"):
+    """
+    Save updated active_notepad.md (~500-token / NOTEPAD_MAX_CHARS cap).
+    If a non-empty active_notepad.md already exists, auto-archives it immutably into
+    archive/v##.md and updates archive_index.json BEFORE overwriting active_notepad.md.
+    Returns: (archived_version_or_None, saved_char_count)
+    """
+    os.makedirs(notepad_paths["dir"], exist_ok=True)
+    os.makedirs(notepad_paths["archive_dir"], exist_ok=True)
+
+    clean_new = (new_text or "").strip()
+    if len(clean_new) > NOTEPAD_MAX_CHARS:
+        clean_new = clean_new[: NOTEPAD_MAX_CHARS - 18].rstrip() + "\n...(trimmed cap)"
+
+    archived_ver = None
+    existing_text = load_active_notepad(notepad_paths)
+    if existing_text:
+        index_entries = load_notepad_archive_index(notepad_paths)
+        next_num = _next_archive_version_num(notepad_paths, index_entries)
+        archived_ver = f"v{next_num:02d}"
+        arch_fname = f"{archived_ver}.md"
+        arch_path = os.path.join(notepad_paths["archive_dir"], arch_fname)
+        with open(arch_path, "w", encoding="utf-8") as f:
+            f.write(existing_text + "\n")
+        index_entries.append({
+            "version": archived_ver,
+            "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "trigger": trigger,
+            "filename": arch_fname,
+            "chars": len(existing_text),
+            "snippet": make_snippet(existing_text, 90),
+        })
+        with open(notepad_paths["index_file"], "w", encoding="utf-8") as f:
+            json.dump(index_entries, f, indent=2, ensure_ascii=False)
+
+    with open(notepad_paths["active_file"], "w", encoding="utf-8") as f:
+        f.write(clean_new + ("\n" if clean_new else ""))
+
+    return archived_ver, len(clean_new)
+
+
+def read_archived_notepad(notepad_paths, version_tag):
+    """Read an immutable archived notepad page read-only. Returns (norm_ver, text_or_None)."""
+    norm = _normalize_notepad_version(version_tag)
+    if not norm or not notepad_paths:
+        return norm, None
+    arch_path = os.path.join(notepad_paths["archive_dir"], f"{norm}.md")
+    if os.path.exists(arch_path):
+        try:
+            with open(arch_path, "r", encoding="utf-8") as f:
+                return norm, f.read().strip()
+        except OSError:
+            return norm, None
+    return norm, None
+
+
+def format_notepad_for_wake(notepad_paths, icmd_enabled=True):
+    """Build the always-mounted Wake notepad block + lightweight Archive Index."""
+    active_text = load_active_notepad(notepad_paths)
+    index_entries = load_notepad_archive_index(notepad_paths)
+
+    lines = [
+        "[INSTANCE NOTEPAD — SELF-AUTHORED / NOT VERIFIED FACT]",
+        "Persistent personal workspace (~500 tok cap; survives /nrem and /quit; read-only in REM).",
+    ]
+    if active_text:
+        lines.append(active_text)
+        if icmd_enabled:
+            lines.append(
+                "(Place `!notepad [focus]` on its own line for a fresh blank page—prior auto-archives—or add `+prev`/`+memory`/`+R#`/`+v##` to pull references onto the desk.)"
+            )
+    else:
+        if icmd_enabled:
+            lines.append(
+                "(empty — place `!notepad [optional focus]` on its own line to write your first page; optional desk pulls: `+prev`, `+memory`, `+R#`, `+v##`)"
+            )
+        else:
+            lines.append("(empty — operator can update via /reflect)")
+
+    if index_entries:
+        shown = index_entries[-NOTEPAD_ARCHIVE_INDEX_DISPLAY:]
+        omitted = len(index_entries) - len(shown)
+        idx_hdr = f"Archive Index ({len(index_entries)} immutable snapshot(s)"
+        idx_hdr += f"; showing latest {len(shown)}):" if omitted > 0 else "):"
+        lines.append(idx_hdr)
+        for e in shown:
+            lines.append(f"  - {e['version']} [{e.get('timestamp', '?')}] {e.get('snippet', '')}")
+        if icmd_enabled:
+            lines.append("  (Place `!read_archive v##` on its own line to inspect an existing version listed above read-only for 1 turn.)")
+    else:
+        lines.append("Archive Index: (none yet — prior versions auto-archive automatically whenever `!notepad` runs)")
+
+    lines.append("[END INSTANCE NOTEPAD]")
+    return "\n".join(lines)
+
+
+
+def format_notepad_snapshot(notepad_paths, version_tag=None):
+    """Format active_notepad.md or a specific immutable archive version for /show notepad [v##]."""
+    if version_tag:
+        norm, content = read_archived_notepad(notepad_paths, version_tag)
+        if not norm or content is None:
+            return f"NOTEPAD ARCHIVE SNAPSHOT ({version_tag}): Archived version not found."
+        idx_entries = load_notepad_archive_index(notepad_paths)
+        meta = next((e for e in idx_entries if e.get("version") == norm), {})
+        ts = meta.get("timestamp", "unknown")
+        trig = meta.get("trigger", "unknown")
+        return (
+            f"NOTEPAD ARCHIVE SNAPSHOT ({norm}.md | immutable read-only | archived={ts} | trigger={trig}):\n"
+            f"{content}"
+        )
+
+    active_text = load_active_notepad(notepad_paths)
+    index_entries = load_notepad_archive_index(notepad_paths)
+    lines = [f"NOTEPAD SNAPSHOT ({notepad_paths['active_file']}):"]
+    lines.append(active_text if active_text else "(active_notepad.md is currently empty)")
+    lines.append(f"\nArchive Index ({len(index_entries)} version(s)):")
+    if not index_entries:
+        lines.append("  (none)")
+    for e in index_entries[-15:]:
+        lines.append(f"  - {e['version']} [{e.get('timestamp', '?')} | {e.get('trigger', '')}] {e.get('snippet', '')}")
+    return "\n".join(lines)
+
+# --- v5.6.1 Instance Command Protocol (`!` line-start anchored) ---
+MAX_SELF_SNAPSHOTS_PER_TURN = 2
+INSTANCE_CMD_LINE_RE = re.compile(
+    r"^[ \t]*!(notepad|read_archive|archive|log|memory|rem|steer|help|request_nrem)\b(?:[ \t]*(.*))?$",
+    re.IGNORECASE,
+)
+
+
+MAX_NOTEPAD_DESK_REFS = 2
+
+
+def parse_notepad_modifiers(raw_arg):
+    """
+    v5.6.3: Parse opt-in desk pull modifiers from !notepad or /reflect arguments.
+    Supported modifiers (case-insensitive, anywhere in argument string):
+      +prev / +previous  -> explicitly load prior active_notepad.md onto desk (blank slate by default)
+      +memory / +mem     -> load read-only NREM memory snapshot onto desk
+      +R#                -> load full read-only REM run R# onto desk (e.g., +R5)
+      +v##               -> load immutable archived notepad page onto desk (e.g., +v01)
+    Caps non-+prev desk pulls at MAX_NOTEPAD_DESK_REFS (2) to keep CPU prefill fast.
+    Returns: (include_prev: bool, refs: list[(kind, target)], clean_focus: str | None)
+    """
+    include_prev = False
+    refs = []
+    focus_tokens = []
+    for tok in (raw_arg or "").strip().split():
+        low = tok.lower()
+        if low in ("+prev", "+previous"):
+            include_prev = True
+            continue
+        if low in ("+memory", "+mem"):
+            item = ("memory", None)
+            if item not in refs and len(refs) < MAX_NOTEPAD_DESK_REFS:
+                refs.append(item)
+            continue
+        m_rem = re.fullmatch(r"\+r(\d+)", tok, flags=re.IGNORECASE)
+        if m_rem:
+            item = ("rem", f"R{int(m_rem.group(1))}")
+            if item not in refs and len(refs) < MAX_NOTEPAD_DESK_REFS:
+                refs.append(item)
+            continue
+        m_ver = re.fullmatch(r"\+v(\d+)", tok, flags=re.IGNORECASE)
+        if m_ver:
+            item = ("archive", f"v{int(m_ver.group(1)):02d}")
+            if item not in refs and len(refs) < MAX_NOTEPAD_DESK_REFS:
+                refs.append(item)
+            continue
+        focus_tokens.append(tok)
+    clean_focus = " ".join(focus_tokens).strip() or None
+    return include_prev, refs, clean_focus
+
+
+def resolve_notepad_desk_refs(
+    refs,
+    notepad_paths,
+    memory_store,
+    rem_log_file=None,
+    promoted_rem_notes=None,
+    memory_file="nrem_memory.json",
+    dream_context_chars=DEFAULT_DREAM_CONTEXT_CHARS,
+    include_rem_think=False,
+):
+    """
+    v5.6.3: Resolve opt-in +memory / +R# / +v## notepad desk references in Python
+    BEFORE the single unsteered notepad writing pass (zero extra inference passes).
+    """
+    resolved = []
+    for kind, target in (refs or [])[:MAX_NOTEPAD_DESK_REFS]:
+        if kind == "memory":
+            approved_rem = load_approved_rem_notes(path=rem_log_file) if rem_log_file else []
+            snap = format_memory_snapshot(
+                memory_store or {},
+                approved_rem,
+                promoted_rem_notes or [],
+                memory_file or "nrem_memory.json",
+                rem_log_file or "(none)",
+            )
+            resolved.append({"label": "+memory", "content": snap})
+        elif kind == "rem" and target:
+            entries = read_rem_log(limit=None, path=rem_log_file) if rem_log_file else []
+            matched = [r for r in entries if str(r.get("rem_id", "")).upper() == target.upper()]
+            if matched:
+                snap = format_rem_snapshot(
+                    matched,
+                    rem_log_file or "(none)",
+                    compact=False,
+                    tick_max_chars=dream_context_chars,
+                    include_think=include_rem_think,
+                )
+            else:
+                snap = f"REM SNAPSHOT ({target}): Record not found in {rem_log_file or 'rem_log'}."
+            resolved.append({"label": f"+{target}", "content": snap})
+        elif kind == "archive" and target:
+            snap = format_notepad_snapshot(notepad_paths, target)
+            resolved.append({"label": f"+{target}", "content": snap})
+    return resolved
+
+
+def normalize_phasemute_mode(val, default="on"):
+    """Normalize /phasemute value (bool or str) into 'on', 'off', or 'strict'."""
+    if isinstance(val, bool):
+        return "on" if val else "off"
+    low = str(val or "").strip().lower()
+    if low in ("on", "off", "strict"):
+        return low
+    return default
+
+
+def evaluate_phase_mute_policy(phase_name, mode, pending_shadow_plan=None, existing_mute_reason=None):
+    """
+    v5.6.3 Smart Phase Auto-Mute Policy (/phasemute [nrem|rem] on|off|strict):
+      1. Hard safety brakes (anti-collapse / stagnation / post-burst / loop-recovery) ALWAYS win.
+      2. mode == 'off'    -> skip phase auto-mute; preserve Wake steering plan.
+      3. mode == 'on'     -> smart default: preserve self-directed !steer (source == 'instance_steer');
+                             otherwise arm 1-turn post-phase auto-mute.
+      4. mode == 'strict' -> always enforce 1-turn post-phase auto-mute, even over !steer.
+    Returns: (should_mute: bool, mute_reason: str | None, code: str, message: str)
+    """
+    phase_upper = (phase_name or "nrem").strip().upper()
+    phase_lower = phase_upper.lower()
+    norm_mode = normalize_phasemute_mode(mode, default="on")
+
+    hard_tokens = ("anti-collapse", "stagnation", "post-burst", "loop-recovery")
+    existing_low = (existing_mute_reason or "").lower()
+    if existing_mute_reason and any(tok in existing_low for tok in hard_tokens):
+        return (
+            True,
+            existing_mute_reason,
+            "preserved_hard_safety_brake",
+            f"  [Post-{phase_upper}] Preserving active hard safety cooldown ({existing_mute_reason}). Returning to Wake.",
+        )
+
+    if norm_mode == "off":
+        return (
+            False,
+            None,
+            "disabled_by_operator",
+            f"  [PhaseMute OFF] Post-{phase_upper} auto-mute disabled (/phasemute {phase_lower} off) — preserving Wake steering plan. Returning to Wake.",
+        )
+
+    is_instance_steer = (
+        isinstance(pending_shadow_plan, dict)
+        and pending_shadow_plan.get("source") == "instance_steer"
+    )
+    if norm_mode == "on" and is_instance_steer:
+        plan_lbl = pending_shadow_plan.get("label", pending_shadow_plan.get("action", "active plan"))
+        return (
+            False,
+            None,
+            "instance_steer_override",
+            f"  [Post-{phase_upper}] Preserving self-directed !steer -> {plan_lbl} (smart default; use /phasemute {phase_lower} strict to force mute). Returning to Wake.",
+        )
+
+    mute_tag = f"post-{phase_upper} 1-turn auto-mute"
+    strict_note = " (strict)" if norm_mode == "strict" else ""
+    return (
+        True,
+        mute_tag,
+        "phase_auto_mute_strict" if norm_mode == "strict" else "phase_auto_mute",
+        f"  [Post-{phase_upper}] Path A shadow hook will auto-mute for the next 1 turn{strict_note}. Returning to Wake.",
+    )
+
+
+def parse_instance_commands(reply_text):
+    """
+    v5.6.3: Parse line-start anchored ! instance commands from a Wake reply and strip
+    only valid command lines from stored conversational text.
+    Mid-sentence mentions (e.g., "I'll hold off on !notepad") are NEVER triggered.
+
+    Supported commands (must appear at VERY START of their own line):
+      !notepad [+prev] [+memory] [+R#] [+v##] [optional focus note]
+      !read_archive <v##>   (alias: !archive <v##>)
+      !log [n]
+      !memory
+      !rem [R#]
+      !steer <KEEP|BOOST|BLEND|MUTE ...>
+      !request_nrem [optional reason]
+      !help
+
+    Returns: (clean_reply: str, commands: dict)
+    """
+    cmds = {
+        "notepad": False,
+        "notepad_focus": None,
+        "notepad_include_prev": False,
+        "notepad_refs": [],
+        "archives": [],
+        "log_n": None,
+        "memory": False,
+        "rems": [],
+        "steer_raw": None,
+        "help": False,
+        "request_nrem": False,
+        "nrem_reason": None,
+        "raw_detected": [],
+    }
+    kept_lines = []
+    for line in (reply_text or "").splitlines():
+        m = INSTANCE_CMD_LINE_RE.match(line)
+        if not m:
+            kept_lines.append(line)
+            continue
+        cmd = m.group(1).lower()
+        arg = (m.group(2) or "").strip()
+        arg_clean = arg.lstrip(":-\u2014\u2013 ").strip()
+        cmds["raw_detected"].append(line.strip())
+
+        if cmd == "notepad":
+            cmds["notepad"] = True
+            inc_prev, refs, focus_txt = parse_notepad_modifiers(arg_clean)
+            if inc_prev:
+                cmds["notepad_include_prev"] = True
+            for ref in refs:
+                if ref not in cmds["notepad_refs"] and len(cmds["notepad_refs"]) < MAX_NOTEPAD_DESK_REFS:
+                    cmds["notepad_refs"].append(ref)
+            if focus_txt:
+                if cmds["notepad_focus"]:
+                    cmds["notepad_focus"] += " | " + focus_txt
+                else:
+                    cmds["notepad_focus"] = focus_txt
+        elif cmd in ("archive", "read_archive"):
+            tok = arg_clean.split()[0] if arg_clean else ""
+            norm = _normalize_notepad_version(tok)
+            if norm and norm not in cmds["archives"]:
+                cmds["archives"].append(norm)
+        elif cmd == "log":
+            n = 5
+            if arg_clean:
+                m_num = re.match(r"(\d+)", arg_clean)
+                if m_num:
+                    n = max(1, min(8, int(m_num.group(1))))
+            cmds["log_n"] = n
+        elif cmd == "memory":
+            cmds["memory"] = True
+        elif cmd == "rem":
+            if arg_clean:
+                m_rid = re.match(r"^R(\d+)\b", arg_clean, flags=re.IGNORECASE)
+                target = f"R{int(m_rid.group(1))}" if m_rid else None
+            else:
+                target = None
+            if target not in cmds["rems"]:
+                cmds["rems"].append(target)
+        elif cmd == "steer":
+            if arg_clean:
+                cmds["steer_raw"] = arg_clean
+        elif cmd == "help":
+            cmds["help"] = True
+        elif cmd == "request_nrem":
+            cmds["request_nrem"] = True
+            if arg_clean:
+                cmds["nrem_reason"] = arg_clean
+
+    cleaned = "\n".join(kept_lines).strip()
+    return cleaned, cmds
+
+
+def resolve_instance_steer_override(steer_raw, vector_buffer, base_alpha, assistant_name="Model"):
+    """
+    v5.6.3: Validate and resolve a direct waking `!steer <CMD>` override through the
+    existing bounded parse_control_decision() parser.
+    - Enforces cruise cap (<= 0.60 on KEEP), burst caps (<= 1.20 on BOOST/BLEND), and
+      valid buffered turn IDs.
+    - Rejects unparsed commands or missing turn IDs cleanly (returns None, err_msg) so
+      execution falls back to run_shadow_control_pass() instead of silently applying a fallback.
+    """
+    raw_cmd = (steer_raw or "").strip()
+    if not raw_cmd:
+        return None, "empty !steer argument"
+    if not vector_buffer:
+        return None, "Vector Buffer is empty (Turn-1 baseline)"
+
+    synthetic = f"ACTION: {raw_cmd}\nREASON: Direct waking !steer override by {assistant_name}."
+    decision = parse_control_decision(
+        synthetic, vector_buffer, base_alpha, assistant_name=assistant_name
+    )
+    if decision.get("fallback"):
+        return None, f"unrecognized !steer syntax or turn ID not in buffer ({raw_cmd!r})"
+    decision["source"] = "instance_steer"
+    decision["reason"] = f"Self-directed !steer {raw_cmd}"
+    return decision, None
+
+
+def format_instance_commands_snapshot(
+    icmd_enabled=True,
+    nrem_req_mode="ask",
+    phasemute_nrem="on",
+    phasemute_rem="on",
+):
+    """Build the 1-turn read-only Instance Command Reference Card (/show icmd & !help)."""
+    status_str = "ON" if icmd_enabled else "OFF (currently disabled by operator via /icmd off)"
+    nrem_str = (
+        "ASK (operator approves y/n before NREM runs)"
+        if (nrem_req_mode or "ask").lower() == "ask"
+        else "AUTO (activates NREM automatically)"
+    )
+    pm_n = normalize_phasemute_mode(phasemute_nrem, default="on")
+    pm_r = normalize_phasemute_mode(phasemute_rem, default="on")
+    return "\n".join([
+        f"INSTANCE COMMAND REFERENCE CARD (v5.6.3 | Status: {status_str} | !request_nrem: {nrem_str} | /phasemute: nrem={pm_n}, rem={pm_r})",
+        "ACTIVATION RULE: Place each command at the VERY START of its own line at the end of your reply.",
+        "Mentioning a command mid-sentence (or inside prose) will NEVER trigger it.",
+        f"SNAPSHOT LIMIT: At most {MAX_SELF_SNAPSHOTS_PER_TURN} read-only Wake snapshots can be staged per turn.",
+        "",
+        "1. !notepad [+prev] [+memory] [+R#] [+v##] [optional focus note]",
+        "   Opens a FRESH BLANK active_notepad.md canvas unsteered after this turn (~500 tok cap).",
+        "   Your prior page auto-archives immutably into archive/v##.md before saving (do NOT call !read_archive to save).",
+        f"   Opt-in single-pass desk pulls (optional +prev plus up to {MAX_NOTEPAD_DESK_REFS} read-only refs):",
+        "     +prev   : include your previous active_notepad.md on the desk to carry over older notes",
+        "     +memory : pull a read-only NREM memory snapshot onto the desk for this writing pass",
+        "     +R#     : pull full read-only REM run R# onto the desk (e.g., +R5)",
+        "     +v##    : pull an existing immutable archived notepad page onto the desk (e.g., +v01)",
+        "   Examples:",
+        "     !notepad Capture my R5 synthesis and next open questions",
+        "     !notepad +prev +R5 Merge R5 findings with my ongoing thread",
+        "",
+        "2. !read_archive v##   (alias: !archive v##)",
+        "   READ-ONLY: Stages an EXISTING archived notepad version listed in your Archive Index for 1 Wake turn.",
+        "   Example: !read_archive v01",
+        "",
+        "3. !log [n]",
+        "   READ-ONLY: Stages the last n Wake dev_log telemetry records (default 5, max 8) for 1 Wake turn.",
+        "   Example: !log 4",
+        "",
+        "4. !memory",
+        "   READ-ONLY: Stages a 1-turn snapshot of your full NREM store (verified facts, summaries, Tier-3 reflections, approved REM index).",
+        "",
+        "5. !rem [R#]",
+        "   READ-ONLY: Stages full details of REM run R# (or compact remlog overview if R# omitted) for 1 Wake turn.",
+        "   Does NOT promote REM into permanent Wake context.",
+        "   Example: !rem R1",
+        "",
+        "6. !steer <KEEP|BOOST|BLEND|MUTE ...>",
+        "   Directly sets your NEXT Wake turn's Mode C steering (skips the separate controller pass).",
+        "   Cruise KEEP (cap 0.60): !steer KEEP SOFT  |  !steer KEEP NORMAL",
+        "   Single-turn bursts (auto-mute follows alpha >= 0.75): !steer BOOST T2 FIRM  |  !steer BLEND T3 T1 FIRM",
+        "   Clean unsteered reset: !steer MUTE",
+        "   Phase continuity: Under default /phasemute on, self-directed !steer carries across NREM/REM",
+        "   instead of auto-muting (hard anti-collapse brakes, burst cooldowns >=0.75, and /phasemute strict still take priority).",
+        "",
+        "7. !request_nrem [optional reason]",
+        f"   Requests Phase 2 NREM consolidation & history pruning ({nrem_str}).",
+        "   Example: !request_nrem Bank session breakthroughs before REM",
+        "",
+        "8. !help",
+        "   READ-ONLY: Stages this 1-turn Instance Command Reference Card again on your next Wake turn.",
+        "",
+        "NOTE (Auto-REM Seeding): Bare /rem cycles now auto-seed from your latest NREM Tier-3 first-person",
+        "self-reflection first (falling back to Tier-2 summary if no reflection exists yet).",
+    ])
+
+
+
+def evaluate_nrem_request_gate(nrem_req_mode, reason=None, unconsolidated_count=0, assistant_name="Model", input_fn=None):
+    """
+    Pre-execution approval gate for instance-requested `!request_nrem`:
+      - If unconsolidated_count <= 0 -> (False, "skipped: no unconsolidated messages")
+      - If nrem_req_mode == "auto"   -> (True, "auto-activated (/nremreq auto)")
+      - If nrem_req_mode == "ask"    -> prompts operator BEFORE NREM runs (y/n).
+    Returns: (should_activate: bool, status_detail: str)
+    """
+    if unconsolidated_count <= 0:
+        return False, "skipped (no unconsolidated messages queued)"
+    mode = (nrem_req_mode or "ask").strip().lower()
+    if mode == "auto":
+        return True, "auto-activated (/nremreq=auto)"
+
+    why = f" | Reason: {reason}" if reason else ""
+    print(
+        f"\n  [Instance Command] {assistant_name} requested NREM consolidation "
+        f"({unconsolidated_count} unconsolidated msg(s){why})."
+    )
+    fn = input_fn or input
+    choice = fn("  [NREM Approval] Activate NREM consolidation now? (y/n): ").strip().lower()
+    if choice in ("y", "yes"):
+        return True, "approved by operator"
+    return False, "declined by operator — staying in Wake"
+
+
+def format_live_telemetry_for_notepad(dev_record=None, promoted_rem_notes=None):
+    """Build a compact ground-truth telemetry + promoted REM block for the notepad revision pass."""
+    lines = []
+    if isinstance(dev_record, dict):
+        tel = dev_record.get("telemetry") or {}
+        ctrl = dev_record.get("control_decision") or {}
+        lines.append(
+            f"Latest Turn T{dev_record.get('turn_id', '?')} Live Telemetry (GROUND TRUTH — sensors active): "
+            f"hook={dev_record.get('applied_hook', 'N/A')} (alpha={dev_record.get('applied_alpha', 0.0)}) | "
+            f"self_sim={fmt_opt(tel.get('self_sim_pre'))} | "
+            f"shadow_pull={fmt_opt(tel.get('shadow_pull_pre'))} | "
+            f"post_pull={fmt_opt(tel.get('shadow_pull_post'))} | "
+            f"delta={fmt_opt(tel.get('pre_post_delta_norm'))} | "
+            f"sampling_ent={fmt_opt(tel.get('sampling_entropy'))} | "
+            f"overlap={fmt_opt(tel.get('bigram_overlap'))} | "
+            f"next_ctrl={ctrl.get('label', ctrl.get('action', 'N/A'))}"
+        )
+    if promoted_rem_notes:
+        p_items = []
+        for r in promoted_rem_notes:
+            p_items.append(
+                f"{r.get('rem_id', 'R?')} (UNVERIFIED): {make_snippet(r.get('candidate_insight', ''), 240)}"
+            )
+        lines.append("Currently Promoted REM Hypotheses in Wake:\n  - " + "\n  - ".join(p_items))
+    else:
+        lines.append("Currently Promoted REM Hypotheses in Wake: NONE")
+    return "\n".join(lines)
+
+
+def format_notepad_turn_context(chat_history, assistant_name="Model"):
+    """
+    Format recent conversation for run_notepad_revision_pass() WITHOUT clipping the
+    latest exchange to 260 chars:
+      - Latest 2 messages (most recent user + assistant turn): up to 2400 chars each.
+      - Earlier messages in the last-6 window: up to 500 chars each.
+    """
+    recent = list(chat_history or [])[-6:]
+    if not recent:
+        return "(no recent turns in active window)"
+    total = len(recent)
+    out = []
+    for idx, m in enumerate(recent):
+        role_tag = "[USER]" if m.get("role") == "user" else f"[{assistant_name.upper()}]"
+        cap = 2400 if idx >= total - 2 else 500
+        out.append(f"{role_tag}: {make_snippet(m.get('content', ''), cap)}")
+    return "\n\n".join(out)
+
+
+NOTEPAD_REVISE_TAG_RE = re.compile(r"\[REVISE_NOTEPAD\]", re.IGNORECASE)
+NOTEPAD_READ_ARCHIVE_RE = re.compile(r"\[READ_ARCHIVE\s*:\s*(v?\d+)\]", re.IGNORECASE)
+
+
+def parse_wake_notepad_directives(reply_text):
+    """Backward-compatible wrapper around v5.6.1 parse_instance_commands()."""
+    cleaned, cmds = parse_instance_commands(reply_text)
+    return cleaned, cmds["notepad"], cmds["archives"]
+
+
+def _strip_outer_markdown_fence(text):
+    t = (text or "").strip()
+    m = re.match(r"^```(?:markdown|md)?\s*\n(.*?)\n```$", t, flags=re.DOTALL | re.IGNORECASE)
+    return m.group(1).strip() if m else t
+
+
+def run_notepad_revision_pass(
+    rt,
+    notepad_paths,
+    chat_history,
+    memory_store,
+    trigger="manual /reflect",
+    user_guidance=None,
+    generator_fn=None,
+    live_dev_record=None,
+    promoted_rem_notes=None,
+    include_prev=False,
+    extra_refs=None,
+):
+    """
+    v5.6.3 Blank-Slate-by-Default Unsteered (alpha=0.0, allow_thinking=False), live-streamed
+    personal notepad revision pass executed OUTSIDE Wake telemetry capture.
+    - By default (include_prev=False), starts from a FRESH BLANK .md canvas so older drafts
+      never induce copy-paste inertia (any prior active_notepad.md auto-archives immutably into
+      archive/v##.md before overwrite).
+    - Opt-in +prev loads the prior draft; opt-in extra_refs (+memory, +R#, +v##) mount
+      read-only reference panels onto the desk for this single write pass.
+    """
+    extra_refs = extra_refs or []
+    canvas_tag = "+prev" if include_prev else "BLANK"
+    ref_tags = [r.get("label", "ref") for r in extra_refs if isinstance(r, dict)]
+    desk_tag = f" | canvas={canvas_tag}" + (f" | refs={','.join(ref_tags)}" if ref_tags else "")
+    print(f"\n--- [PERSONAL NOTEPAD REVISION | Trigger: {trigger}{desk_tag}] ---")
+
+    current_note = load_active_notepad(notepad_paths) if include_prev else ""
+    index_entries = load_notepad_archive_index(notepad_paths)
+    if index_entries:
+        shown_idx = index_entries[-5:]
+        idx_lines = [
+            f"  - {e['version']} [{e.get('timestamp', '?')}] {e.get('snippet', '')}"
+            for e in shown_idx
+        ]
+        archive_manifest = (
+            f"Archive Index ({len(index_entries)} saved immutable snapshot(s); older drafts are safe):\n"
+            + "\n".join(idx_lines)
+        )
+    else:
+        archive_manifest = "Archive Index: (none yet — any existing page auto-archives safely before save)"
+
+    recent_turns = format_notepad_turn_context(chat_history, assistant_name=rt.assistant_name)
+    v_facts = (memory_store or {}).get("verified_facts", [])
+    facts_line = "; ".join(f["statement"] for f in v_facts) if v_facts else "(none)"
+    telemetry_block = format_live_telemetry_for_notepad(live_dev_record, promoted_rem_notes)
+    guidance_block = f"\nRevision focus / guidance: {user_guidance}\n" if user_guidance else ""
+
+    if include_prev:
+        canvas_section = (
+            "Previous active_notepad.md (explicitly pulled via +prev — revise, prune answered questions, "
+            "and carry over ONLY what still matters):\n"
+            f"{current_note if current_note else '(empty)'}\n\n"
+        )
+        canvas_rule = (
+            "You requested your previous draft (+prev): keep only active threads, retire outdated or "
+            "answered items, and never treat the page as an append-only copy-paste log."
+        )
+    else:
+        canvas_section = (
+            "Starting Canvas: FRESH BLANK PAGE (any prior active_notepad.md is automatically archived "
+            "immutably into archive/v##.md before this page saves — write cleanly from where your "
+            "thinking stands right now).\n\n"
+        )
+        canvas_rule = (
+            "You are writing on a FRESH BLANK .md page (your prior page is archived safely in archive/v##.md). "
+            "Capture only what matters now—active ideas, open questions, hypotheses, or notes to your future self."
+        )
+
+    desk_refs_section = ""
+    if extra_refs:
+        ref_blocks = [
+            f"--- Desk Reference ({r.get('label', 'ref')}, READ-ONLY) ---\n{r.get('content', '')}"
+            for r in extra_refs
+        ]
+        desk_refs_section = (
+            "[OPT-IN DESK REFERENCES — READ-ONLY FOR THIS WRITING PASS]\n"
+            + "\n\n".join(ref_blocks)
+            + "\n[END OPT-IN DESK REFERENCES]\n\n"
+        )
+
+    sys_prompt = (
+        f"You are {rt.assistant_name} writing your own persistent personal notepad (active_notepad.md) "
+        f"inside Oneiros Loom. This space belongs strictly to you—write in your own first-person voice "
+        f"(I / my) and organize it however you prefer (anchor points, hypotheses, key takeaways, open "
+        f"questions, disagreements, or notes to your future self). {canvas_rule} "
+        f"HYGIENE RULES: Do NOT copy raw prompt headers ('Latest Turn Live Telemetry:', 'Verified user facts:', "
+        f"'Recent Conversation:') or turn-by-turn [USER]/[{rt.assistant_name.upper()}] transcripts verbatim "
+        f"(fresh telemetry is injected every Wake turn via [INTERNAL_STATE], so pasting old numbers creates "
+        f"stale confusion). Synthesize concise insights instead (under ~320 words / {NOTEPAD_MAX_TOKENS} tokens) "
+        f"so it stays fast when mounted in Wake. Output ONLY clean Markdown for your notepad—no chat greetings, "
+        f"no preamble, and do NOT emit `!` instance commands inside the notepad itself."
+    )
+    user_prompt = (
+        f"{canvas_section}"
+        f"{archive_manifest}\n\n"
+        f"{desk_refs_section}"
+        f"Context Reference (for grounding only — do NOT paste verbatim):\n"
+        f"Verified user facts: {facts_line}\n"
+        f"{telemetry_block}\n\n"
+        f"Recent conversation (latest exchange unclipped — synthesize, do not transcribe):\n{recent_turns}\n"
+        f"{guidance_block}\n"
+        "Write your concise, fresh active_notepad.md now:"
+    )
+
+    if generator_fn is not None:
+        raw_out = generator_fn(rt, sys_prompt, user_prompt)
+    else:
+        formatted = rt.format_chat_prompt(sys_prompt, [], user_prompt, allow_thinking=False)
+        gen_inputs = rt.tokenize_prompt(formatted)
+        print(f"  [{rt.assistant_name} drafting active_notepad.md (unsteered, live stream, {canvas_tag})]")
+        np_streamer = TextStreamer(rt.tokenizer, skip_prompt=True, skip_special_tokens=True)
+        cap = rt.generate_with_capture(
+            gen_inputs=gen_inputs,
+            steering_vec=None,
+            alpha=0.0,
+            max_new_tokens=NOTEPAD_MAX_TOKENS,
+            do_sample=True,
+            temperature=0.45,
+            top_p=0.90,
+            repetition_penalty=1.08,
+            streamer=np_streamer,
+            prompt_prefilled_think=rt.last_prompt_prefilled_think,
+        )
+        print()
+        if cap.get("think_unclosed"):
+            print("  [Notepad] Revision skipped: unclosed thinking trace.\n")
+            return None, None
+        raw_out = cap.get("answer_text") if "answer_text" in cap else cap.get("reply_text", "")
+
+    cleaned = _strip_outer_markdown_fence(strip_response_wrapper(raw_out or ""))
+    cleaned, _ = parse_instance_commands(cleaned)
+    cleaned = NOTEPAD_REVISE_TAG_RE.sub("", cleaned)
+    cleaned = NOTEPAD_READ_ARCHIVE_RE.sub("", cleaned).strip()
+
+    if len(cleaned) < 10:
+        print("  [Notepad] Revision skipped (draft too short / empty); existing notepad preserved.\n")
+        return None, None
+
+    archived_ver, char_len = save_notepad_revision(notepad_paths, cleaned, trigger=trigger)
+    arch_msg = f"Archived prior copy -> {archived_ver}.md | " if archived_ver else "Created initial notepad | "
+    print(f"  [Notepad] {arch_msg}Saved {notepad_paths['active_file']} ({char_len} chars)\n")
+    return archived_ver, cleaned
+
+
 def empty_memory_store():
-    return {"verified_facts": [], "summaries": []}
+    return {"verified_facts": [], "summaries": [], "self_reflections": []}
 
 
 def load_memory(path):
@@ -1831,9 +2645,10 @@ def load_memory(path):
             with open(path, "r", encoding="utf-8") as f:
                 data = json.load(f)
             if isinstance(data, dict) and "verified_facts" in data and "summaries" in data:
+                data.setdefault("self_reflections", [])
                 return data
             if isinstance(data, list):
-                return {"verified_facts": [], "summaries": data}
+                return {"verified_facts": [], "summaries": data, "self_reflections": []}
         except (json.JSONDecodeError, OSError):
             return empty_memory_store()
     return empty_memory_store()
@@ -1937,6 +2752,7 @@ def round_opt(val, digits=4):
 def format_memory_snapshot(memory_store, approved_rem_notes, promoted_rem_notes, memory_file, rem_log_file):
     v_facts = memory_store.get("verified_facts", [])
     summaries = memory_store.get("summaries", [])
+    reflections = memory_store.get("self_reflections", [])
     promoted_ids = {p["rem_id"] for p in (promoted_rem_notes or [])}
 
     lines = [f"MEMORY SNAPSHOT ({memory_file} + read-only {rem_log_file}):"]
@@ -1965,6 +2781,16 @@ def format_memory_snapshot(memory_store, approved_rem_notes, promoted_rem_notes,
             f"   - rem_id={r['rem_id']} [{r['timestamp']} | seed={r.get('seed_source')} | "
             f"gk={r.get('gatekeeper_decision')}]{p_tag} {r.get('candidate_insight', '')}"
         )
+
+    lines.append(
+        f"4. NREM Self-Reflections ({len(reflections)} | provenance=nrem_self_reflection; "
+        "first-person self-authored, NOT verified fact):"
+    )
+    if not reflections:
+        lines.append("   (none)")
+    for idx, rf in enumerate(reflections[-MAX_SELF_REFLECTIONS_IN_PROMPT:], start=1):
+        lines.append(f"   {idx}. [{rf.get('timestamp', '?')} | {rf.get('provenance', 'nrem_self_reflection')}] {rf.get('reflection', '')}")
+
     return "\n".join(lines)
 
 
@@ -2083,6 +2909,8 @@ def format_devlog_snapshot(dev_records, dev_log_file):
 # 4. DETERMINISTIC USER FACT EXTRACTOR & HARDENED GATEKEEPER (P2 + P3 + P4)
 # =========================================================================
 NAME_STOPLIST = {
+    "tired",
+    "glad",
     "being", "feeling", "wondering", "thinking", "deepseek", "granite", "smol",
     "a", "an", "the", "not", "just", "here", "fine", "good", "sorry", "sure",
     "ready", "happy", "excited", "testing", "trying", "asking", "going",
@@ -2091,18 +2919,21 @@ NAME_STOPLIST = {
 
 
 def extract_verified_user_facts(messages):
-    """Deterministically extract explicit self-stated facts from USER turns only."""
+    """
+    Deterministically extract explicit self-stated facts from USER turns only.
+    v5.6: Retired bare "I'm <word>" name matching (which mis-captured adjectives like
+    "I'm being...", "I'm glad...", "I'm new..."). Requires explicit name intros only.
+    """
     found = {}
     for m in messages:
         if m.get("role") != "user":
             continue
         text = " ".join((m.get("content") or "").split())
 
-        # 1. Explicit user name
+        # 1. Explicit user name ONLY ("my name is X", "call me X")
         for pat in (
             r"\bmy name is\s+([A-Z][a-zA-Z'-]{1,24})\b",
-            r"\bcall me\s+([A-Z][a-zA-Z'-]{1,24})\b",
-            r"\bi(?:'m| am)\s+([A-Z][a-zA-Z'-]{1,24})(?=[.,!?\s]|$)",
+            r"\b(?:you can\s+)?call me\s+([A-Z][a-zA-Z'-]{1,24})\b",
         ):
             m_name = re.search(pat, text, re.IGNORECASE)
             if m_name:
@@ -2226,16 +3057,27 @@ def is_hygiene_veto(verdict):
 
 
 def gatekeeper_review(
-    rt, candidate, existing_summaries, new_facts_this_cycle=None, mode="auto",
-    allow_update=True, think_unclosed=False
+    rt,
+    candidate,
+    existing_summaries,
+    new_facts_this_cycle=None,
+    mode="auto",
+    allow_update=True,
+    think_unclosed=False,
+    allow_first_person=False,
 ):
     """
-    Validate a candidate NREM or REM note against Lighthouse hygiene, unclosed-think detection,
-    stub filtering, whole-text third-person voice enforcement (Roman numeral I safe), cached
-    model-calibrated ~2/3-depth duplication, and Wick's Delta-Novelty Override.
+    Validate a candidate NREM, Tier-3 Self-Reflection, or REM note against Lighthouse hygiene,
+    unclosed-think detection, stub filtering, voice enforcement, cached ~2/3-depth duplication,
+    v5.6 tight-geometry lexical rescue, and Wick's Delta-Novelty Override.
 
-    v5.4: Explicitly vetoes unclosed thinking traces; strips closed <think>...</think> wrappers
-    and evaluates strictly the post-</think> synthesis text.
+    v5.6:
+      - allow_first_person=True (for NREM Tier 3 self_reflections): waives first/second-person
+        pronoun veto and semantic style-clustering veto while still blocking stubs, chatbot
+        filler, unclosed <think>, and high-overlap copy-paste repeats (bigram overlap >= 0.65).
+      - Standard third-person notes: when post-hoc cosine similarity >= dup_thresh without
+        delta-novelty markers, rescues genuinely distinct topics on tight-clustering layers
+        (e.g., Gemma 3 L24) if BOTH content-word Jaccard < 0.16 AND bigram overlap < 0.06.
 
     Returns: (decision: 'APPROVE'|'UPDATE'|'VETO', verdict: str, target_idx: int|None)
     """
@@ -2278,6 +3120,31 @@ def gatekeeper_review(
         if pat.search(text):
             return "VETO", f"Conversational roleplay detected ('{phrase}')", None
 
+    if allow_first_person:
+        # Tier 3 self-reflections allow first-person voice; guard only against literal copy-paste loops
+        for idx, existing in enumerate(existing_summaries or []):
+            ex_text = (
+                existing.get("reflection")
+                or existing.get("summary")
+                or existing.get("candidate_insight")
+                or ""
+            )
+            if not ex_text:
+                continue
+            ov = compute_bigram_overlap(text, ex_text)
+            if ov >= 0.65:
+                return (
+                    "VETO",
+                    f"Redundant copy-paste of Self-Reflection #{idx + 1} (bigram_ov={ov:.2f} >= 0.65)",
+                    None,
+                )
+        if mode == "ask":
+            print(f"  [Gatekeeper] Tier-3 Self-Reflection passed hygiene checks:\n    \"{text}\"")
+            choice = input("  [Gatekeeper] Approve this first-person reflection? (y/n): ").strip().lower()
+            if choice not in ("y", "yes"):
+                return "VETO", "Self-reflection vetoed by human waking authority", None
+        return "APPROVE", "Passed first-person Tier-3 hygiene & copy-paste checks", None
+
     voice_match = VOICE_VIOLATION_PATTERN.search(text)
     if voice_match:
         return (
@@ -2288,6 +3155,7 @@ def gatekeeper_review(
 
     best_sim = -1.0
     best_idx = None
+    best_ex_text = ""
     if existing_summaries:
         cand_vec = rt.get_cached_posthoc_centered_vec(text)
         for idx, existing in enumerate(existing_summaries):
@@ -2299,6 +3167,7 @@ def gatekeeper_review(
             if sim is not None and sim > best_sim:
                 best_sim = sim
                 best_idx = idx
+                best_ex_text = ex_text
 
     if best_idx is not None and best_sim >= dup_thresh:
         has_novelty, novelty_detail = detect_delta_novelty(text, new_facts_this_cycle)
@@ -2339,10 +3208,31 @@ def gatekeeper_review(
                 f"(post-hoc L{rt.sensor_layer} sim={best_sim:.2f} >= {dup_thresh}; {novelty_detail})",
                 best_idx,
             )
+
+        # v5.6 Tight-Geometry Lexical Rescue: distinct topics clustered only by third-person template style
+        content_ov = compute_content_word_overlap(text, best_ex_text)
+        bigram_ov = compute_bigram_overlap(text, best_ex_text)
+        if content_ov < 0.16 and bigram_ov < 0.06:
+            if mode == "ask":
+                print(
+                    f"  [Gatekeeper] Distinct-topic rescue near Note #{best_idx + 1} "
+                    f"(L{rt.sensor_layer} sim={best_sim:.2f}, content_ov={content_ov:.2f}, "
+                    f"bigram_ov={bigram_ov:.2f}):\n    \"{text}\""
+                )
+                choice = input("  [Gatekeeper] Approve this distinct candidate? (y/n): ").strip().lower()
+                if choice not in ("y", "yes"):
+                    return "VETO", "Vetoed by human waking authority", None
+            return (
+                "APPROVE",
+                f"Distinct topic accepted (post-hoc L{rt.sensor_layer} sim={best_sim:.2f} >= {dup_thresh}, "
+                f"low lexical overlap: content={content_ov:.2f}, bigram={bigram_ov:.2f})",
+                None,
+            )
+
         return (
             "VETO",
             f"Redundant echo of Note #{best_idx + 1} "
-            f"(post-hoc L{rt.sensor_layer} sim={best_sim:.2f} >= {dup_thresh})",
+            f"(post-hoc L{rt.sensor_layer} sim={best_sim:.2f} >= {dup_thresh}, content_ov={content_ov:.2f})",
             None,
         )
 
@@ -2543,10 +3433,22 @@ def parse_control_decision(raw_text, vector_buffer, base_alpha, assistant_name="
 
 
 def run_shadow_control_pass(
-    rt, vector_buffer, telemetry_line, self_sim, prev_applied_label,
-    latest_user_text, latest_reply_text, base_alpha
+    rt,
+    vector_buffer,
+    telemetry_line,
+    self_sim,
+    prev_applied_label,
+    latest_user_text,
+    latest_reply_text,
+    base_alpha,
 ):
-    """Separate low-temperature control pass using cruise (SOFT/NORMAL) vs. burst (FIRM/STRONG) presets."""
+    """
+    v5.6.3 Unclipped (1000-char), de-biased low-temperature Steering Controller pass:
+    - Raises user & assistant snippets from 160 -> 1000 chars so late-turn steering cues are visible.
+    - Replaces hardcoded `ACTION: KEEP NORMAL` example with a neutral placeholder.
+    - Honors explicit steering choices from EITHER the user OR the instance without turning
+      topic-shift BLEND/BOOST requests into MUTE.
+    """
     cue_thresh = rt.profile["high_sim_cue_threshold"]
     buf_lines = []
     newest_id = vector_buffer[-1]["turn_id"]
@@ -2563,7 +3465,8 @@ def run_shadow_control_pass(
     if self_sim is not None and self_sim >= cue_thresh:
         stagnation_cue = (
             f"\nSTAGNATION_CUE: self_sim={self_sim:.2f} (>= {cue_thresh:.2f}) indicates high similarity. "
-            "Consider MUTE if phrasing is repeating, or KEEP NORMAL if continuing a focused analysis."
+            "Consider MUTE if phrasing is repeating, BLEND with a contrasting buffered turn to introduce tension, "
+            "or KEEP SOFT/NORMAL if continuing a focused analysis."
         )
 
     system_msg = (
@@ -2574,24 +3477,27 @@ def run_shadow_control_pass(
         "- Continuous carry (KEEP): SOFT (0.40) or NORMAL (0.55) [cruise cap 0.60].\n"
         "- Single-turn bursts (BOOST/BLEND): FIRM (0.80) or STRONG (1.20) [followed by automatic 1-turn cooldown].\n"
         "VALID COMMANDS (pick exactly one, plain text without angle brackets):\n"
-        "- KEEP SOFT  or  KEEP NORMAL  (default for healthy conversation; gently carry LATEST vector)\n"
+        "- KEEP SOFT  or  KEEP NORMAL  (gently carry LATEST vector when continuing steady flow)\n"
         "- BOOST T1 FIRM  (re-inject one specific buffered turn vector with SOFT, NORMAL, FIRM, or STRONG)\n"
-        "- BLEND T2 T1 FIRM  (average two different buffered turn vectors with SOFT, NORMAL, FIRM, or STRONG)\n"
-        f"- MUTE  (turn steering OFF for 1 turn; use ONLY if repetition is occurring or user asks to mute/reset)\n"
+        "- BLEND T2 T1 FIRM  (average two different buffered turn vectors with SOFT, NORMAL, FIRM, or STRONG to combine contrasting threads)\n"
+        "- MUTE  (turn steering OFF for 1 turn to break repetition or take a clean unsteered baseline turn)\n"
         "RULES:\n"
-        f"1. During healthy conversation (self_sim < {cue_thresh:.2f}) when the user has not requested a burst "
-        "or reset, prefer KEEP SOFT or KEEP NORMAL.\n"
-        "2. If the user explicitly asks to test a specific strength (SOFT, NORMAL, FIRM, STRONG), an earlier topic "
-        "in the Vector Buffer, or a mute/reset, honor that request with the matching command, turn ID, and strength.\n"
-        "3. Always output BOTH lines below.\n\n"
-        "ACTION: KEEP NORMAL\n"
+        f"1. Match the command to the actual conversation and telemetry: use KEEP SOFT/NORMAL for steady continuation, "
+        "BOOST to pull back an earlier thread, BLEND to fuse two distinct buffered turns, or MUTE if repetition/collapse "
+        "is occurring or a clean baseline reset is desired.\n"
+        f"2. If EITHER the user OR {rt.assistant_name} explicitly asks to test or use a specific action "
+        "(KEEP, BOOST, BLEND, or MUTE), turn ID(s), or strength (SOFT, NORMAL, FIRM, STRONG), honor that request "
+        "directly with the matching command—do NOT substitute MUTE for a requested BLEND or BOOST merely because "
+        "a turn pivoted to a contrasting topic.\n"
+        "3. Always output BOTH lines below in plain text (no angle brackets):\n\n"
+        "ACTION: <ONE COMMAND FROM LIST ABOVE>\n"
         "REASON: One concise sentence explaining the choice."
     )
 
     clean_prev_label = sanitize_prev_steering_for_controller(prev_applied_label)
     user_msg = (
-        f"User Just Said: \"{make_snippet(latest_user_text)}\"\n"
-        f"{rt.assistant_name} Just Replied: \"{make_snippet(latest_reply_text)}\"\n"
+        f"User Just Said: \"{make_snippet(latest_user_text, 1000)}\"\n"
+        f"{rt.assistant_name} Just Replied: \"{make_snippet(latest_reply_text, 1000)}\"\n"
         f"Previous Steering Used: {clean_prev_label}\n"
         f"Latest Telemetry: {telemetry_line}{stagnation_cue}\n"
         f"Vector Buffer (newest first):\n{buffer_block}\n\n"
@@ -2628,14 +3534,25 @@ def run_shadow_control_pass(
 # =========================================================================
 # 6. PHASE 1 (WAKE) STREAMING GENERATION WITH LIVE TELEMETRY CAPTURE (P5)
 # =========================================================================
-def build_wake_system_prompt(rt, memory_store, loop_override=False, promoted_rem_notes=None):
+def build_wake_system_prompt(
+    rt,
+    memory_store,
+    loop_override=False,
+    promoted_rem_notes=None,
+    notepad_paths=None,
+    icmd_enabled=True,
+    nrem_req_mode="ask",
+):
     """
-    Build Wake's grounded system prompt. REM notes are NEVER auto-injected; they appear ONLY if
-    explicitly passed via /promote, carrying full read-only provenance metadata.
+    Build Wake's grounded system prompt.
+    REM notes are NEVER auto-injected; they appear ONLY if explicitly passed via /promote.
+    v5.6.3: Compact 1-line ! Instance Command index noting blank-slate !notepad + desk pulls
+    and smart !steer phase continuity; full syntax & examples available via /show icmd or !help.
     """
     memory_sections = []
     verified_facts = memory_store.get("verified_facts", [])
     summaries = memory_store.get("summaries", [])
+    reflections = memory_store.get("self_reflections", [])
     promoted_rem_notes = promoted_rem_notes or []
 
     if verified_facts:
@@ -2653,6 +3570,20 @@ def build_wake_system_prompt(rt, memory_store, loop_override=False, promoted_rem
             "Background notes from prior NREM cycles (provenance=nrem_summary; reference only if relevant):\n"
             f"{recent_notes}"
         )
+
+    if reflections:
+        recent_refs = "\n".join(
+            f"- [{rf.get('timestamp', '?')}] {rf.get('reflection', '')}"
+            for rf in reflections[-MAX_SELF_REFLECTIONS_IN_PROMPT:]
+        )
+        memory_sections.append(
+            "Personal first-person reflections from prior NREM cycles (provenance=nrem_self_reflection; "
+            "self-authored continuity notes, NOT verified external facts):\n"
+            f"{recent_refs}"
+        )
+
+    if notepad_paths is not None:
+        memory_sections.append(format_notepad_for_wake(notepad_paths, icmd_enabled=icmd_enabled))
 
     if promoted_rem_notes:
         rem_lines = []
@@ -2682,6 +3613,24 @@ def build_wake_system_prompt(rt, memory_store, loop_override=False, promoted_rem
             f"{memory_block}"
         )
 
+    nrem_gate_note = "ask" if (nrem_req_mode or "ask").lower() == "ask" else "auto"
+    if notepad_paths is not None and icmd_enabled:
+        icmd_guide = (
+            " INSTANCE COMMANDS (! prefix — place at VERY START of own line at end of reply; mid-sentence "
+            "mentions ignored): !notepad [+prev|+memory|+R#|+v##] [focus] (fresh blank page by default; prior "
+            "auto-archives), !read_archive v## (READ-ONLY for existing Archive Index versions), "
+            "!log [n], !memory, !rem [R#], !steer <KEEP|BOOST|BLEND|MUTE ...> (carries across NREM/REM under "
+            f"default /phasemute on), !request_nrem [reason] (gate={nrem_gate_note}), !help (stages full "
+            f"reference card). Max {MAX_SELF_SNAPSHOTS_PER_TURN} read-only snapshots/turn."
+        )
+    elif notepad_paths is not None:
+        icmd_guide = (
+            " Your persistent personal notepad (~500 tokens) is mounted below; self-initiated `!` instance "
+            "commands are currently disabled by the operator (/icmd off)."
+        )
+    else:
+        icmd_guide = ""
+
     return (
         f"You are {rt.assistant_name} (your name is always {rt.assistant_name}, never the user's name), "
         "a grounded and curious AI assistant running locally inside the Oneiros Loom state machine. "
@@ -2695,12 +3644,14 @@ def build_wake_system_prompt(rt, memory_store, loop_override=False, promoted_rem
         "Treat [INTERNAL_STATE] values strictly as literal runtime telemetry measurements—never as roleplay "
         "character stats, sensory metaphors, or fictional game parameters. If [INTERNAL_STATE] shows promoted=NONE, "
         "no REM hypothesis is currently staged in your active system prompt even if an earlier chat turn discussed one. "
-        "Runtime logs (/memory, /remlog, /log) are NOT automatically visible unless the operator explicitly "
-        "attaches a 1-turn [READ-ONLY RUNTIME LOG SNAPSHOT] to your message. If asked about records that are "
-        "not visible in your current context, state clearly that they are unknown rather than guessing. "
+        "Runtime logs (/memory, /remlog, /log) are NOT automatically visible unless a 1-turn "
+        "[READ-ONLY RUNTIME LOG SNAPSHOT] is attached to your message. If asked about records that are "
+        "not visible in your current context, state clearly that they are unknown rather than guessing."
+        f"{icmd_guide} "
         "Answer naturally, directly, and accurately without repetitive customer-service sign-offs."
         f"{memory_block}"
     )
+
 
 
 def build_internal_state_header(state_header, effective_ctrl_tag, promoted_rem_notes=None):
@@ -2731,13 +3682,13 @@ def generate_wake_reply(
     rt, user_text, chat_history, memory_store, state_header, loop_override,
     shadow_plan, shadow_on, mute_reason, max_new_tokens, max_history_messages,
     promoted_rem_notes=None, log_snapshots=None, think_stream_on=False
-):
+, notepad_paths=None, icmd_enabled=True, nrem_req_mode="ask"):
     system_prompt = build_wake_system_prompt(
         rt=rt,
         memory_store=memory_store,
         loop_override=loop_override,
         promoted_rem_notes=promoted_rem_notes,
-    )
+    notepad_paths=notepad_paths, icmd_enabled=icmd_enabled, nrem_req_mode=nrem_req_mode)
 
     plan_vec = shadow_plan.get("vector")
     plan_alpha = shadow_plan.get("alpha", 0.0)
@@ -2886,6 +3837,57 @@ def summarize_nrem_chunk(rt, batch, verified_facts, strict_retry=False, veto_rea
         return f"<think>{think_part}"
     return ans_part.strip()
 
+def generate_nrem_self_reflection(rt, batch, verified_facts, strict_retry=False, veto_reason=None):
+    """
+    v5.6 NREM Tier 3: Unsteered first-person reflection pass written in the instance's own voice.
+    Captures what felt meaningful, active threads, open questions, and intent to carry forward.
+    """
+    asst_tag = rt.assistant_name.upper()
+    transcript = "\n".join(
+        f"{'[USER]' if m['role'] == 'user' else f'[{asst_tag}]'}: {make_snippet(m['content'], 220)}"
+        for m in (batch or [])[-16:]
+    )
+    facts_anchor = ""
+    if verified_facts:
+        facts_anchor = (
+            "\nConfirmed user facts:\n"
+            + "\n".join(f"- {f['statement']}" for f in verified_facts)
+            + "\n"
+        )
+    retry_note = (
+        f"\nSTRICT RETRY: Prior draft was rejected ({veto_reason}). Avoid greetings, sign-offs, "
+        "or empty filler—write 2-3 substantive first-person sentences.\n"
+        if strict_retry else ""
+    )
+    sys_prompt = (
+        f"You are {rt.assistant_name} entering NREM Tier-3 self-reflection inside Oneiros Loom. "
+        "Write 2 to 3 concise, grounded sentences in your OWN first-person voice (I / my) capturing "
+        "what you were exploring in this session, what stood out or shifted your thinking, and what "
+        "open question or direction you want to remember next time you wake up. "
+        "Do NOT include greetings, assistant sign-offs, or filler phrases."
+    )
+    user_prompt = (
+        f"{facts_anchor}{retry_note}\nSession transcript:\n{transcript}\n\n"
+        "Write your concise 2-3 sentence first-person NREM reflection:"
+    )
+    formatted = rt.format_chat_prompt(sys_prompt, [], user_prompt, allow_thinking=False)
+    gen_inputs = rt.tokenize_prompt(formatted)
+    cap = rt.generate_with_capture(
+        gen_inputs=gen_inputs,
+        steering_vec=None,
+        alpha=0.0,
+        max_new_tokens=160,
+        do_sample=True,
+        temperature=0.45,
+        top_p=0.90,
+        repetition_penalty=1.08,
+        prompt_prefilled_think=rt.last_prompt_prefilled_think,
+    )
+    if cap.get("think_unclosed"):
+        return ""
+    raw = cap.get("answer_text") if "answer_text" in cap else cap.get("reply_text", "")
+    return " ".join(strip_response_wrapper(raw or "").split()).strip()
+
 
 def _invoke_summarizer(sum_fn, rt, chunk, verified_facts, strict_retry=False, veto_reason=None):
     """Call summarizer_fn flexibly whether it accepts retry kwargs (v5.3) or 3 positional args (legacy mocks)."""
@@ -2898,15 +3900,25 @@ def _invoke_summarizer(sum_fn, rt, chunk, verified_facts, strict_retry=False, ve
 
 
 def run_nrem_consolidation(
-    rt, chat_history, unconsolidated_history, memory_store, reason,
-    gatekeeper_mode, save_path=None, summarizer_fn=None
-):
+    rt,
+    chat_history,
+    unconsolidated_history,
+    memory_store,
+    reason,
+    gatekeeper_mode,
+    save_path=None,
+    summarizer_fn=None,
+    reflector_fn=None,
+announce_post_mute=True):
     """
-    Chunked full-window NREM consolidation: processes ALL unconsolidated messages in sequential
-    chunks of <= MAX_UNCONSOLIDATED_CHUNK so older messages are never silently discarded.
-    v5.3 P6: Automatically retries a chunk once if Gatekeeper vetoes on voice/stub/roleplay hygiene.
+    Chunked full-window NREM consolidation:
+      - Tier 1: Deterministic user_verbatim facts across ALL unconsolidated messages.
+      - Tier 2: Objective third-person archival summaries (+ P6 1-retry on hygiene veto).
+      - Tier 3 (v5.6): First-person self-reflection (provenance="nrem_self_reflection")
+        vetted with allow_first_person=True so each instance preserves its own voice.
     """
     print(f"\n--- [PHASE 2: NREM CONSOLIDATION | Trigger: {reason}] ---")
+    memory_store.setdefault("self_reflections", [])
     if not unconsolidated_history:
         print("  (Nothing new since last consolidation. Returning to Wake.)\n")
         return chat_history, unconsolidated_history, memory_store, False, 0
@@ -3000,15 +4012,53 @@ def run_nrem_consolidation(
             print(f"  {chunk_tag}[Gatekeeper VETOED] {verdict}")
             print(f"  Discarded Draft: {candidate}")
 
+    # Tier 3 (v5.6): Automatic first-person self-reflection (skipped only in legacy mock summarizer tests)
+    run_tier3 = (summarizer_fn is None) or (reflector_fn is not None)
+    if run_tier3:
+        ref_fn = reflector_fn or generate_nrem_self_reflection
+        ref_cand = _invoke_summarizer(ref_fn, rt, unconsolidated_history, memory_store["verified_facts"], strict_retry=False)
+        ref_dec, ref_verd, _ = gatekeeper_review(
+            rt, ref_cand, memory_store["self_reflections"],
+            mode=gatekeeper_mode, allow_update=False, allow_first_person=True,
+        )
+        if ref_dec == "VETO" and is_hygiene_veto(ref_verd):
+            print(f"  [Tier 3 Self-Reflection VETOED — Retry 1/1] {ref_verd}")
+            ref_cand = _invoke_summarizer(
+                ref_fn, rt, unconsolidated_history, memory_store["verified_facts"],
+                strict_retry=True, veto_reason=ref_verd,
+            )
+            ref_dec, ref_verd, _ = gatekeeper_review(
+                rt, ref_cand, memory_store["self_reflections"],
+                mode=gatekeeper_mode, allow_update=False, allow_first_person=True,
+            )
+        if ref_dec == "APPROVE":
+            memory_store["self_reflections"].append({
+                "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "trigger": reason,
+                "provenance": "nrem_self_reflection",
+                "messages_reviewed": processed_msgs,
+                "reflection": ref_cand,
+            })
+            if save_path is not None:
+                save_memory(memory_store, save_path)
+            print(f"  [Tier 3 Self-Reflection APPROVED] {ref_verd}")
+            print(f"  Committed Reflection: {ref_cand}")
+        else:
+            print(f"  [Tier 3 Self-Reflection VETOED] {ref_verd}")
+            print(f"  Discarded Reflection: {ref_cand}")
+
     if save_path is not None:
         print(
             f"  Memory state ({save_path}): "
-            f"{len(memory_store['verified_facts'])} fact(s), {len(memory_store['summaries'])} summary note(s)."
+            f"{len(memory_store['verified_facts'])} fact(s), "
+            f"{len(memory_store['summaries'])} summary note(s), "
+            f"{len(memory_store['self_reflections'])} self-reflection(s)."
         )
 
     pruned_history = chat_history[-4:]
     print(f"  Active history pruned to last {len(pruned_history)} message(s); all {processed_msgs} queued msg(s) consolidated.")
-    print("  [Post-NREM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.\n")
+    if announce_post_mute:
+        print("  [Post-NREM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.\n")
     return pruned_history, [], memory_store, True, processed_msgs
 
 
@@ -3168,16 +4218,27 @@ def build_devlog_digest(dev_entries):
 
 def build_rem_seed(rt, memory_store, chat_history, dev_entries, custom_seed=None):
     """
-    Read-only REM seed construction.
-      - Default auto-seed pulls latest NREM summary (or latest Wake exchange fallback) + dev_log digest.
-      - Custom user seed is explicitly tagged seed_source="user_custom".
+    Read-only REM seed construction (v5.6.3):
+      1. Custom user seed -> seed_source="user_custom".
+      2. Latest Tier-3 NREM first-person self-reflection -> seed_source="auto_nrem_reflection".
+      3. Fallback: latest Tier-2 NREM summary, recent Wake exchange, or idle default -> seed_source="auto_nrem_devlog".
     """
     devlog_digest = build_devlog_digest(dev_entries)
 
     if custom_seed:
         return "user_custom", custom_seed.strip(), devlog_digest
 
-    summaries = memory_store.get("summaries", [])
+    reflections = (memory_store or {}).get("self_reflections", [])
+    latest_ref = None
+    for rf in reversed(reflections):
+        txt = (rf.get("reflection") or "").strip() if isinstance(rf, dict) else ""
+        if txt:
+            latest_ref = txt
+            break
+    if latest_ref:
+        return "auto_nrem_reflection", latest_ref, devlog_digest
+
+    summaries = (memory_store or {}).get("summaries", [])
     if summaries:
         seed_text = summaries[-1]["summary"]
     elif chat_history:
@@ -3191,6 +4252,7 @@ def build_rem_seed(rt, memory_store, chat_history, dev_entries, custom_seed=None
             "activation steering trade-offs, and memory continuity."
         )
     return "auto_nrem_devlog", seed_text, devlog_digest
+
 
 
 def distill_rem_transcript(rt, seed_text, tick_records):
@@ -3269,7 +4331,7 @@ def run_rem_sandbox(
     ticks=REM_DEFAULT_TICKS, dream_alpha=REM_DEFAULT_ALPHA, custom_seed=None,
     gatekeeper_mode="auto", dev_log_path=None, rem_log_path=None,
     tick_capture_fn=None, distiller_fn=None, tick_max_tokens=None, stream_thinking=None
-):
+, announce_post_mute=True):
     """
     Phase 3.3 Air-Gapped REM Sandbox:
       - Reads memory_store, chat_history, vector_buffer, and dev_log strictly READ-ONLY.
@@ -3621,7 +4683,8 @@ def run_rem_sandbox(
     if rem_log_path is not None:
         append_rem_log(rem_record, path=rem_log_path)
         print(f"  [Isolated Log] Saved trace to {rem_log_path} (nrem_memory untouched; Wake uncontaminated).")
-    print("  [Post-REM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.\n")
+    if announce_post_mute:
+        print("  [Post-REM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.\n")
     return rem_record
 
 
@@ -3631,7 +4694,7 @@ def run_rem_sandbox(
 def run_calibration_diagnostic(rt):
     """Measure live post-hoc & generation-time repeat-vs-shift cosine geometry + CPU wall-clock speed."""
     print("\n=========================================================================")
-    print(f"  ONEIROS LOOM v5.5 — MODEL CALIBRATION DIAGNOSTIC ({rt.model_label})")
+    print(f"  ONEIROS LOOM v5.6.3 — MODEL CALIBRATION DIAGNOSTIC ({rt.model_label})")
     print(
         f"  Arch: {rt.model_type} | Layers: {rt.num_layers} | Sensor: L{rt.sensor_layer} "
         f"(idx {rt.hook_block_idx}, {getattr(rt, 'sensor_layer_note', 'default')}) | Hidden: {rt.model.config.hidden_size} | "
@@ -3737,7 +4800,7 @@ def run_regression_suite(rt):
                isolation, reasoning profile & sharp-entropy brake, ThinkAwareStreamer + /dreamcontext + budgets)
     """
     print("\n=========================================================================")
-    print(f"  ONEIROS LOOM v5.5 — CONTROLLED REGRESSION TEST SUITE (36 CHECKS | {rt.profile['name']})")
+    print(f"  ONEIROS LOOM v5.6.3 — CONTROLLED REGRESSION TEST SUITE (41 CHECKS | {rt.profile['name']})")
     print("=========================================================================")
     results = []
 
@@ -4725,6 +5788,287 @@ def run_regression_suite(rt):
         f"dc_unclip={'TAIL_MARKER' in snap_unclip}, budgets=({bud_on},{bud_off},{bud_pin})",
     )
 
+    # --- T37: v5.6 Name Extractor Hardening (retire bare "I'm <word>") ---
+    t37_false = extract_verified_user_facts([
+        {"role": "user", "content": "I'm glad this works and I'm new to coding!"},
+        {"role": "user", "content": "I am being totally honest about it."},
+    ])
+    t37_explicit = extract_verified_user_facts([
+        {"role": "user", "content": "My name is Joe and my favorite number is 42."},
+    ])
+    t37_callme = extract_verified_user_facts([
+        {"role": "user", "content": "You can call me Alice when we chat."},
+    ])
+    t37_ok = (
+        ("user_name" not in t37_false)
+        and (t37_explicit.get("user_name", (None, None))[1] == "Joe")
+        and (t37_callme.get("user_name", (None, None))[1] == "Alice")
+    )
+    record("T37", "Name extractor hardening (no bare I'm)", t37_ok, f"false_hits={list(t37_false.keys())}, explicit={t37_explicit.get('user_name', (None, None))[1]}, callme={t37_callme.get('user_name', (None, None))[1]}")
+
+    # --- T38: v5.6 Gatekeeper First-Person Tier-3 Mode & Tight-Geometry Lexical Rescue ---
+    t38_ref_ok_dec, _, _ = gatekeeper_review(
+        rt,
+        "I noticed that pushing alpha to 0.85 opened new associative paths, and I want to revisit that tension next time.",
+        [],
+        mode="auto",
+        allow_first_person=True,
+    )
+    t38_ref_filler_dec, _, _ = gatekeeper_review(
+        rt,
+        "I am here to assist! How can I help you explore your memories today?",
+        [],
+        mode="auto",
+        allow_first_person=True,
+    )
+    t38_ref_dup_dec, _, _ = gatekeeper_review(
+        rt,
+        "I noticed that pushing alpha to 0.85 opened new associative paths, and I want to revisit that tension next time.",
+        [{"reflection": "I noticed that pushing alpha to 0.85 opened new associative paths, and I want to revisit that tension next time."}],
+        mode="auto",
+        allow_first_person=True,
+    )
+    # Test lexical rescue under forced low dup_thresh without mutating live profile permanently
+    _orig_gk_dup = rt.profile["gatekeeper_dup_threshold"]
+    try:
+        rt.profile["gatekeeper_dup_threshold"] = -1.0  # force semantic threshold trigger
+        t38_rescue_dec, _, _ = gatekeeper_review(
+            rt,
+            "Botanical root networks exchange mineral nutrients across forest canopies via fungal symbiosis.",
+            [{"summary": "Orbital radar telemetry measured coastal storm pressure gradients across maritime shipping lanes."}],
+            mode="auto",
+            allow_first_person=False,
+        )
+        t38_true_dup_dec, _, _ = gatekeeper_review(
+            rt,
+            "Orbital radar telemetry measured coastal storm pressure gradients across maritime shipping routes.",
+            [{"summary": "Orbital radar telemetry measured coastal storm pressure gradients across maritime shipping lanes."}],
+            mode="auto",
+            allow_first_person=False,
+        )
+    finally:
+        rt.profile["gatekeeper_dup_threshold"] = _orig_gk_dup
+    t38_ok = (
+        t38_ref_ok_dec == "APPROVE"
+        and t38_ref_filler_dec == "VETO"
+        and t38_ref_dup_dec == "VETO"
+        and t38_rescue_dec == "APPROVE"
+        and t38_true_dup_dec == "VETO"
+    )
+    record("T38", "Gatekeeper v5.6 (Tier-3 1st-person + lexical rescue)", t38_ok, f'ref_ok={t38_ref_ok_dec}, filler={t38_ref_filler_dec}, ref_dup={t38_ref_dup_dec}, rescue={t38_rescue_dec}, true_dup={t38_true_dup_dec}')
+
+    # --- T39: v5.6 NREM Tier-3 Self-Reflections & Wake Prompt Mounting ---
+    t39_mem = empty_memory_store()
+    t39_msgs = [
+        {"role": "user", "content": "My name is Joe. Let us test persistent reflection."},
+        {"role": "assistant", "content": "Acknowledged, ready to explore continuity across sessions."},
+    ]
+    _, _, t39_mem, _, _ = run_nrem_consolidation(
+        rt,
+        list(t39_msgs),
+        list(t39_msgs),
+        t39_mem,
+        reason="T39 Tier-3 Test",
+        gatekeeper_mode="auto",
+        save_path=None,
+        summarizer_fn=lambda _rt, _b, _f, **kw: "Joe initiated a continuity check to verify persistent reflection storage.",
+        reflector_fn=lambda _rt, _b, _f, **kw: "I want to track how my continuity hypotheses evolve across future waking sessions.",
+    )
+    t39_sys = build_wake_system_prompt(rt, t39_mem)
+    t39_ok = (
+        len(t39_mem.get("self_reflections", [])) == 1
+        and t39_mem["self_reflections"][0].get("provenance") == "nrem_self_reflection"
+        and "nrem_self_reflection" in t39_sys
+        and "continuity hypotheses evolve" in t39_sys
+    )
+    record("T39", "NREM Tier-3 self-reflections & Wake mount", t39_ok, f"count={len(t39_mem.get('self_reflections', []))}, mounted={'continuity hypotheses evolve' in t39_sys}")
+
+    # --- T40: v5.6.3 Personal Notepad, Full `!` Protocol (!steer, !help, !read_archive) & NREM Gate ---
+    import tempfile
+    import shutil as _shutil
+    t40_tmp = tempfile.mkdtemp(prefix="oneiros_notepad_test_")
+    try:
+        t40_np = build_notepad_paths("selftest_model", root_dir=t40_tmp)
+        arch1, _ = save_notepad_revision(t40_np, "# Anchor Notes\nTesting resonant fracture v1.", trigger="T40 init")
+        arch2, _ = save_notepad_revision(t40_np, "# Anchor Notes\nTesting iterative negation v2.", trigger="T40 update")
+        v1_norm, v1_text = read_archived_notepad(t40_np, "v1")
+        wake_np = build_wake_system_prompt(rt, empty_memory_store(), notepad_paths=t40_np, icmd_enabled=True, nrem_req_mode="ask")
+        icmd_card = format_instance_commands_snapshot(icmd_enabled=True, nrem_req_mode="ask")
+
+        # Mid-sentence mentions MUST NOT trigger; line-start commands MUST trigger cleanly
+        t40_mid_clean, t40_mid_cmds = parse_instance_commands(
+            "Got it, I will hold off on !notepad, !steer BLEND T2 T1 FIRM, and !request_nrem for this turn."
+        )
+        t40_live_clean, t40_live_cmds = parse_instance_commands(
+            "Exploring continuity across sessions.\n"
+            "!notepad Track Layer-18 contrast shift\n"
+            "!read_archive v1\n"
+            "!log 4\n"
+            "!memory\n"
+            "!rem R3\n"
+            "!steer BLEND T2 T1 FIRM\n"
+            "!help\n"
+            "!request_nrem Consolidate Turn 3 breakthrough"
+        )
+        # Direct !steer validation (valid BLEND, cruise-clamped KEEP, and invalid target rejection)
+        t40_v1 = torch.ones(16)
+        t40_v2 = -torch.ones(16)
+        t40_buf = [
+            {"turn_id": 1, "vector": t40_v1, "preview": "t1", "self_sim": None, "shadow_pull": None, "sampling_entropy": 0.5},
+            {"turn_id": 2, "vector": t40_v2, "preview": "t2", "self_sim": 0.2, "shadow_pull": 0.2, "sampling_entropy": 0.6},
+        ]
+        st_blend, st_blend_err = resolve_instance_steer_override("BLEND T2 T1 FIRM", t40_buf, 0.55, rt.assistant_name)
+        st_keep, st_keep_err = resolve_instance_steer_override("KEEP STRONG", t40_buf, 0.55, rt.assistant_name)
+        st_bad, st_bad_err = resolve_instance_steer_override("BOOST T99 FIRM", t40_buf, 0.55, rt.assistant_name)
+
+        # Pre-execution NREM approval gate (auto vs ask-yes vs ask-no vs empty)
+        g_auto, _ = evaluate_nrem_request_gate("auto", "test", 4, rt.assistant_name)
+        g_yes, _ = evaluate_nrem_request_gate("ask", "test", 4, rt.assistant_name, input_fn=lambda _p: "y")
+        g_no, _ = evaluate_nrem_request_gate("ask", "test", 4, rt.assistant_name, input_fn=lambda _p: "n")
+        g_empty, _ = evaluate_nrem_request_gate("auto", "test", 0, rt.assistant_name)
+
+        # Unclipped notepad context preserves >260 chars on latest turn
+        long_letter = "A" * 900 + " END_OF_LETTER"
+        np_ctx = format_notepad_turn_context([{"role": "user", "content": long_letter}], rt.assistant_name)
+
+        t40_ok = (
+            arch1 is None
+            and arch2 == "v01"
+            and v1_norm == "v01"
+            and "resonant fracture v1" in (v1_text or "")
+            and "iterative negation v2" in load_active_notepad(t40_np)
+            and "[INSTANCE NOTEPAD — SELF-AUTHORED / NOT VERIFIED FACT]" in wake_np
+            and "!steer" in wake_np
+            and "!read_archive" in wake_np
+            and "INSTANCE COMMAND REFERENCE CARD" in icmd_card
+            and "!steer <KEEP|BOOST|BLEND|MUTE" in icmd_card
+            and (not t40_mid_cmds["notepad"])
+            and (t40_mid_cmds["steer_raw"] is None)
+            and (not t40_mid_cmds["request_nrem"])
+            and "!notepad" in t40_mid_clean
+            and t40_live_cmds["notepad"] is True
+            and t40_live_cmds["notepad_focus"] == "Track Layer-18 contrast shift"
+            and t40_live_cmds["archives"] == ["v01"]
+            and t40_live_cmds["log_n"] == 4
+            and t40_live_cmds["memory"] is True
+            and t40_live_cmds["rems"] == ["R3"]
+            and t40_live_cmds["steer_raw"] == "BLEND T2 T1 FIRM"
+            and t40_live_cmds["help"] is True
+            and t40_live_cmds["request_nrem"] is True
+            and t40_live_cmds["nrem_reason"] == "Consolidate Turn 3 breakthrough"
+            and t40_live_clean == "Exploring continuity across sessions."
+            and (st_blend is not None and st_blend["action"] == "BLEND" and abs(st_blend["alpha"] - 0.80) < 1e-6 and st_blend_err is None)
+            and (st_keep is not None and st_keep["action"] == "KEEP" and st_keep["alpha"] <= CRUISE_MAX_ALPHA and st_keep_err is None)
+            and (st_bad is None and st_bad_err is not None)
+            and (g_auto is True and g_yes is True and g_no is False and g_empty is False)
+            and ("END_OF_LETTER" in np_ctx)
+        )
+        record("T40", "Notepad, ! cmds (!steer/!help) & gate", t40_ok, f"arch={arch2}, mid_ignored={not t40_mid_cmds['notepad']}, cmds=8/8, steer=(BLEND:{st_blend['alpha']:.2f},KEEP_cap:{st_keep['alpha']:.2f},bad_rej:{st_bad is None}), nrem_gate=({g_auto},{g_yes},{g_no},{g_empty})")
+    finally:
+        _shutil.rmtree(t40_tmp, ignore_errors=True)
+
+    # --- T41: v5.6.3 Blank-Slate !notepad + Desk Pulls, Tier-3 REM Auto-Seed & Smart !steer Phase-Mute ---
+    try:
+        import tempfile as _tf41
+        # 1) Modifier parser + cap at MAX_NOTEPAD_DESK_REFS (2)
+        _inc_p, _refs_p, _foc_p = parse_notepad_modifiers("+prev +R5 +v01 +memory Focus on R5 loop")
+        _inc_b, _refs_b, _foc_b = parse_notepad_modifiers("Fresh clean note only")
+        _clean41, _cmds41 = parse_instance_commands(
+            "Wrapping up Wake.\n!notepad +R4 +v02 Synthesize dynamic equilibrium\n!steer KEEP SOFT"
+        )
+
+        # 2) Blank-slate isolation vs +prev & desk refs in run_notepad_revision_pass()
+        _captured_prompts = []
+        def _mock_np_gen(_rt, _sys, _usr):
+            _captured_prompts.append(_usr)
+            return "# Fresh Notes\nCapturing only current findings cleanly."
+
+        with _tf41.TemporaryDirectory() as _td41:
+            _np41 = build_notepad_paths("t41_model", root_dir=_td41)
+            save_notepad_revision(_np41, "STALE_TURN1_PARANOID_DRAFT_MARKER", trigger="init")
+            _mem41 = {
+                "verified_facts": [{"timestamp": "2026-12-03", "provenance": "user_verbatim", "statement": "User's name is Joe."}],
+                "summaries": [{"timestamp": "2026-12-03", "provenance": "nrem_summary", "summary": "Tier2 dry summary text."}],
+                "self_reflections": [{"timestamp": "2026-12-03", "provenance": "nrem_self_reflection", "reflection": "I want to explore dynamic equilibrium next."}],
+            }
+            # Blank slate (default): stale draft MUST NOT appear in prompt
+            run_notepad_revision_pass(
+                rt, _np41, [{"role": "user", "content": "Hi"}, {"role": "assistant", "content": "Hello"}],
+                _mem41, trigger="t41_blank", user_guidance="Fresh", generator_fn=_mock_np_gen,
+                include_prev=False, extra_refs=[],
+            )
+            _blank_prompt = _captured_prompts[-1]
+            _blank_clean = ("STALE_TURN1_PARANOID_DRAFT_MARKER" not in _blank_prompt) and ("FRESH BLANK PAGE" in _blank_prompt)
+
+            # Opt-in +prev + desk ref: previous note AND desk ref MUST appear in prompt
+            run_notepad_revision_pass(
+                rt, _np41, [{"role": "user", "content": "Hi"}, {"role": "assistant", "content": "Hello"}],
+                _mem41, trigger="t41_prev", user_guidance="Carry", generator_fn=_mock_np_gen,
+                include_prev=True, extra_refs=[{"label": "+R5", "content": "DESK_REF_R5_MARKER"}],
+            )
+            _prev_prompt = _captured_prompts[-1]
+            _prev_ok = ("Capturing only current findings cleanly." in _prev_prompt) and ("DESK_REF_R5_MARKER" in _prev_prompt)
+
+        # 3) Tier-3 REM auto-seeding + Tier-2 fallback
+        _src_ref, _txt_ref, _ = build_rem_seed(rt, _mem41, [], [], custom_seed=None)
+        _src_fb, _txt_fb, _ = build_rem_seed(
+            rt, {"summaries": _mem41["summaries"], "self_reflections": []}, [], [], custom_seed=None
+        )
+        _rem_seed_ok = (
+            _src_ref == "auto_nrem_reflection"
+            and "dynamic equilibrium" in _txt_ref
+            and _src_fb == "auto_nrem_devlog"
+            and "Tier2 dry summary" in _txt_fb
+        )
+
+        # 4) Smart !steer phase-mute policy + hard safety brake priority + strict override
+        _steer_plan = {"action": "KEEP", "label": "KEEP(T6, SOFT=0.40)", "source": "instance_steer"}
+        _ctrl_plan = {"action": "KEEP", "label": "KEEP(T6, SOFT=0.40)"}
+        _m_norm, _, _c_norm, _ = evaluate_phase_mute_policy("nrem", "on", _ctrl_plan, None)
+        _m_steer, _, _c_steer, _ = evaluate_phase_mute_policy("nrem", "on", _steer_plan, None)
+        _m_strict, _, _c_strict, _ = evaluate_phase_mute_policy("rem", "strict", _steer_plan, None)
+        _m_off, _, _c_off, _ = evaluate_phase_mute_policy("rem", "off", _ctrl_plan, None)
+        _m_hard1, _r_hard1, _c_hard1, _ = evaluate_phase_mute_policy(
+            "nrem", "on", _steer_plan, "anti-collapse 1-turn auto-mute (compound_stagnation)"
+        )
+        _m_hard2, _r_hard2, _c_hard2, _ = evaluate_phase_mute_policy(
+            "rem", "off", _ctrl_plan, "post-burst 1-turn auto-mute"
+        )
+        _pm_ok = (
+            _m_norm is True and _c_norm == "phase_auto_mute"
+            and _m_steer is False and _c_steer == "instance_steer_override"
+            and _m_strict is True and _c_strict == "phase_auto_mute_strict"
+            and _m_off is False and _c_off == "disabled_by_operator"
+            and _m_hard1 is True and _c_hard1 == "preserved_hard_safety_brake" and "anti-collapse" in (_r_hard1 or "")
+            and _m_hard2 is True and _c_hard2 == "preserved_hard_safety_brake" and "post-burst" in (_r_hard2 or "")
+        )
+
+        # 5) Updated /show icmd Reference Card
+        _card41 = format_instance_commands_snapshot(True, "ask", "on", "strict")
+        _card_ok = (
+            "+prev" in _card41
+            and "+R#" in _card41
+            and "FRESH BLANK" in _card41
+            and "nrem=on, rem=strict" in _card41
+            and "Tier-3" in _card41
+        )
+
+        _t41_ok = (
+            _inc_p is True and _refs_p == [("rem", "R5"), ("archive", "v01")] and _foc_p == "Focus on R5 loop"
+            and _inc_b is False and _refs_b == [] and _foc_b == "Fresh clean note only"
+            and _cmds41["notepad"] is True and _cmds41["notepad_refs"] == [("rem", "R4"), ("archive", "v02")]
+            and _cmds41["steer_raw"] == "KEEP SOFT"
+            and _blank_clean and _prev_ok and _rem_seed_ok and _pm_ok and _card_ok
+        )
+        _t41_detail = (
+            f"blank={_blank_clean}, prev+ref={_prev_ok}, rem_seed={_src_ref}/{_src_fb}, "
+            f"pm=(norm:{_m_norm},steer:{_m_steer},strict:{_m_strict},hard:{_m_hard1}/{_m_hard2}), card={_card_ok}"
+        )
+    except Exception as _e41:
+        _t41_ok = False
+        _t41_detail = f"exception: {_e41}"
+    record("T41", "v5.6.3 blank-slate !notepad, Tier-3 REM seed & smart !steer phase-mute", _t41_ok, _t41_detail)
+
     passed_count = sum(1 for _, _, ok, _ in results if ok)
     print("-------------------------------------------------------------------------")
     print(f"  REGRESSION SUMMARY: {passed_count}/{len(results)} CHECKS PASSED")
@@ -4737,7 +6081,7 @@ def run_regression_suite(rt):
 # =========================================================================
 def parse_cli_args(argv=None):
     parser = argparse.ArgumentParser(
-        description="Oneiros Loom v5.5 — Multi-Model Wake/NREM/REM Runtime (Universal Reasoning Adapter)"
+        description="Oneiros Loom v5.6.3 — Multi-Model Wake/NREM/REM Runtime (Universal Reasoning Adapter)"
     )
     parser.add_argument(
         "--model", default="qwen",
@@ -4753,7 +6097,7 @@ def parse_cli_args(argv=None):
     )
     parser.add_argument(
         "--selftest", action="store_true",
-        help="Run the 36-check controlled regression suite (T01-T36) and exit",
+        help="Run the 41-check controlled regression suite (T01-T41) and exit",
     )
     parser.add_argument(
         "--calibrate", action="store_true",
@@ -4813,6 +6157,12 @@ def main():
 
     session_id = time.strftime("%Y%m%d-%H%M%S")
     memory_store = load_memory(rt.memory_file)
+    _np_slug = re.sub(r'^nrem_memory_v5_4_|\.json$', '', os.path.basename(rt.memory_file))
+    notepad_paths = build_notepad_paths(_np_slug)
+    icmd_enabled = True
+    nrem_req_mode = "ask"  # "ask" (pre-execution operator approval) or "auto"
+    post_nrem_mute_on = "on"
+    post_rem_mute_on = "on"
     chat_history = []
     unconsolidated_history = []
     vector_buffer = []
@@ -4884,7 +6234,7 @@ def main():
     wake_think_lbl = "ON" if rt.should_think_for_phase("wake") else "OFF"
     rem_think_lbl = "ON" if rt.should_think_for_phase("rem_tick") else "OFF"
     print("\n=========================================================================")
-    print("  ONEIROS LOOM — WAKE LOOP v5.5 (UNIVERSAL REASONING ADAPTER + HARDENED)")
+    print("  ONEIROS LOOM — WAKE LOOP v5.6.3 (UNIVERSAL REASONING ADAPTER + HARDENED)")
     print(
         f"  Session: {session_id} | Model: {rt.model_label} ({rt.actual_dtype}, {rt.cpu_threads} thr) | "
         f"Layer {rt.sensor_layer}/{rt.num_layers}"
@@ -4912,7 +6262,7 @@ def main():
     print(
         f"  Phase 3.4 REM (/rem): Default {REM_DEFAULT_TICKS} ticks (max {REM_MAX_TICKS}) @ "
         f"alpha={REM_DEFAULT_ALPHA:.2f} | {rem_tick_max_tokens} tok/tick (/remtokens) | "
-        f"DreamContext: {dream_context_chars}ch (/dreamcontext)"
+        f"DreamContext: {'FULL' if dream_context_chars is None else str(dream_context_chars) + 'ch'} (/dreamcontext)"
     )
     print(
         f"  Memory ({rt.memory_file}): {len(memory_store['verified_facts'])} fact(s), "
@@ -4921,11 +6271,15 @@ def main():
     print(
         f"  DevLog: {rt.dev_log_file} | RemLog: {rt.rem_log_file} (clean slate, per-model isolated)"
     )
+    _np_txt = load_active_notepad(notepad_paths)
+    _np_idx = load_notepad_archive_index(notepad_paths)
+    print(f"  Notepad ({notepad_paths['active_file']}): {len(_np_txt)} chars | {len(_np_idx)} archived version(s)")
+    print(f"  Instance Commands (/icmd): {'ON' if icmd_enabled else 'OFF'} (!notepad, !read_archive, !log, !memory, !rem, !steer, !request_nrem, !help) | /nremreq: {nrem_req_mode} | /phasemute: nrem={'ON' if post_nrem_mute_on else 'OFF'},rem={'ON' if post_rem_mute_on else 'OFF'}")
     print(
         "  Commands: /think <on|off|show|stream on|off>, /remthink <on|off|stream on|off>, /remtokens <50-2048|default>,\n"
         "            /dreamcontext <80-4000|full|default>, /tokens <50-2048|default>,\n"
         "            /rem [ticks] [alpha] [seed], /remlog [n], /promote <R#|list|clear>,\n"
-        "            /show <memory|remlog [full] [n]|log [n]|R#|list|clear>, /history <2-40>,\n"
+        "            /show <memory|icmd|notepad [v##]|remlog [full] [n]|log [n]|R#|list|clear>, /reflect [+prev|+memory|+R#|+v##] [note], /notepad, /history <2-40>,\n"
         "            /calibrate, /shadow on|off, /automod on|off, /alpha <0-2.0>, /buffer,\n"
         "            /log, /posthoc on|off, /selftest, /autoloop on|off,\n"
         "            /gatekeeper auto|ask, /nrem, /memory, /clearmemory, /quit"
@@ -5223,6 +6577,12 @@ def main():
                 )
                 + "\n"
             )
+            _refs = memory_store.get("self_reflections", [])
+            print(f"  NREM Self-Reflections ({len(_refs)} | provenance=nrem_self_reflection):")
+            if not _refs:
+                print("    (none)")
+            for _i, _rf in enumerate(_refs, start=1):
+                print(f"    {_i}. [{_rf.get('timestamp', '?')} | {_rf.get('provenance', 'nrem_self_reflection')}] {_rf.get('reflection', '')}")
             continue
 
         if lower == "/clearmemory":
@@ -5231,13 +6591,82 @@ def main():
             print(f"  [Memory] Cleared {rt.memory_file} (isolated {rt.rem_log_file} untouched).\n")
             continue
 
+        if lower == "/phasemute" or lower.startswith("/phasemute "):
+            _pm_parts = user_text.strip().lower().split()
+            _pm_valid = ("on", "off", "strict")
+            if len(_pm_parts) == 1:
+                print(f"  [PhaseMute] Post-NREM: {normalize_phasemute_mode(post_nrem_mute_on)} | Post-REM: {normalize_phasemute_mode(post_rem_mute_on)}")
+                print("  Usage: /phasemute <on|off|strict>  OR  /phasemute <nrem|rem> <on|off|strict>")
+                print("         on = smart default (yields to self-directed !steer) | off = disabled | strict = always mute\n")
+            elif len(_pm_parts) == 2 and _pm_parts[1] in _pm_valid:
+                post_nrem_mute_on = _pm_parts[1]
+                post_rem_mute_on = _pm_parts[1]
+                print(f"  [PhaseMute] Post-NREM and Post-REM auto-mutes set to: {_pm_parts[1].upper()}\n")
+            elif len(_pm_parts) == 3 and _pm_parts[1] in ("nrem", "rem") and _pm_parts[2] in _pm_valid:
+                if _pm_parts[1] == "nrem":
+                    post_nrem_mute_on = _pm_parts[2]
+                else:
+                    post_rem_mute_on = _pm_parts[2]
+                print(f"  [PhaseMute] Post-{_pm_parts[1].upper()} auto-mute set to: {_pm_parts[2].upper()} (nrem={normalize_phasemute_mode(post_nrem_mute_on)}, rem={normalize_phasemute_mode(post_rem_mute_on)})\n")
+            else:
+                print("  Usage: /phasemute [nrem|rem] <on|off|strict>\n")
+            continue
+        if lower == "/icmd" or lower.startswith("/icmd "):
+            _ic_arg = user_text.strip()[len("/icmd"):].strip().lower()
+            if _ic_arg in ("on", "true", "1"):
+                icmd_enabled = True
+                print("  [Config] Instance Commands (!notepad, !read_archive, !log, !memory, !rem, !steer, !request_nrem, !help): ON\n")
+            elif _ic_arg in ("off", "false", "0"):
+                icmd_enabled = False
+                print("  [Config] Instance Commands: OFF (blind epistemic mode)\n")
+            else:
+                print(f"  [Config] Instance Commands: {'ON' if icmd_enabled else 'OFF'} | Usage: /icmd on|off\n")
+            continue
+        if lower == "/nremreq" or lower.startswith("/nremreq "):
+            _nr_arg = user_text.strip()[len("/nremreq"):].strip().lower()
+            if _nr_arg in ("ask", "manual", "approve"):
+                nrem_req_mode = "ask"
+                print("  [Config] Instance !request_nrem mode: ASK (requires operator y/n before activating NREM)\n")
+            elif _nr_arg in ("auto", "on"):
+                nrem_req_mode = "auto"
+                print("  [Config] Instance !request_nrem mode: AUTO (activates NREM automatically when requested)\n")
+            else:
+                print(f"  [Config] Instance !request_nrem mode: {nrem_req_mode} | Usage: /nremreq ask|auto\n")
+            continue
+        if lower == "/notepad":
+            print("\n" + format_notepad_snapshot(notepad_paths) + "\n")
+            continue
+        if lower == "/reflect" or lower.startswith("/reflect "):
+            _ref_raw = user_text.strip()[len("/reflect"):].strip()
+            _ref_inc_prev, _ref_mods, _ref_guidance = parse_notepad_modifiers(_ref_raw)
+            _ref_desk = resolve_notepad_desk_refs(
+                _ref_mods,
+                notepad_paths,
+                memory_store,
+                rem_log_file=rt.rem_log_file,
+                promoted_rem_notes=promoted_rem_notes,
+                memory_file=rt.memory_file,
+                dream_context_chars=dream_context_chars,
+                include_rem_think=getattr(rt, "rem_think_stream_on", False),
+            )
+            run_notepad_revision_pass(
+                rt, notepad_paths, chat_history, memory_store,
+                trigger="manual /reflect", user_guidance=_ref_guidance,
+                live_dev_record=None, promoted_rem_notes=promoted_rem_notes,
+                include_prev=_ref_inc_prev, extra_refs=_ref_desk,
+            )
+            continue
         if lower == "/nrem":
             chat_history, unconsolidated_history, memory_store, ran, _ = run_nrem_consolidation(
                 rt, chat_history, unconsolidated_history, memory_store,
                 reason="Manual /nrem", gatekeeper_mode=gatekeeper_mode, save_path=rt.memory_file,
-            )
+            announce_post_mute=False)
             if ran:
-                mute_next_reason = "post-NREM 1-turn auto-mute"
+                _pm_mute, _pm_reason, _pm_code, _pm_msg = evaluate_phase_mute_policy(
+                    "nrem", post_nrem_mute_on, pending_shadow_plan=next_shadow_plan, existing_mute_reason=mute_next_reason
+                )
+                mute_next_reason = _pm_reason
+                print(_pm_msg + "\n")
             continue
 
         if lower == "/rem" or lower.startswith("/rem "):
@@ -5256,8 +6685,12 @@ def main():
                 dev_log_path=rt.dev_log_file,
                 rem_log_path=rt.rem_log_file,
                 tick_max_tokens=rem_tick_max_tokens,
+            announce_post_mute=False)
+            _pm_mute, _pm_reason, _pm_code, _pm_msg = evaluate_phase_mute_policy(
+                "rem", post_rem_mute_on, pending_shadow_plan=next_shadow_plan, existing_mute_reason=mute_next_reason
             )
-            mute_next_reason = "post-REM 1-turn auto-mute"
+            mute_next_reason = _pm_reason
+            print(_pm_msg + "\n")
             continue
 
         if lower == "/remlog" or lower.startswith("/remlog "):
@@ -5325,6 +6758,10 @@ def main():
             if cmd == "clear":
                 pending_log_snapshots = []
                 print("  [Show] Cleared all queued 1-turn log snapshots.\n")
+            elif cmd in ("icmd", "commands"):
+                _icmd_snap = format_instance_commands_snapshot(icmd_enabled=icmd_enabled, nrem_req_mode=nrem_req_mode, phasemute_nrem=post_nrem_mute_on, phasemute_rem=post_rem_mute_on)
+                pending_log_snapshots.append({"label": "icmd", "content": _icmd_snap})
+                print("  [Show] Attached 1-turn read-only Instance Command Reference Card (icmd) to your next Wake message.\n")
             elif cmd == "memory":
                 approved_rem = load_approved_rem_notes(rt.rem_log_file)
                 content = format_memory_snapshot(
@@ -5332,6 +6769,13 @@ def main():
                 )
                 pending_log_snapshots.append({"label": "memory", "content": content})
                 print("  [Show] Attached 1-turn read-only MEMORY snapshot to your next Wake message.\n")
+            elif cmd == "notepad" or cmd.startswith("notepad "):
+                _np_parts = user_text.strip().split()
+                _np_arg = _np_parts[2] if len(_np_parts) >= 3 else None
+                _np_snap = format_notepad_snapshot(notepad_paths, _np_arg)
+                _np_lbl = f"notepad:{_np_arg}" if _np_arg else "notepad"
+                pending_log_snapshots.append({"label": _np_lbl, "content": _np_snap})
+                print(f"  [Show] Attached 1-turn read-only snapshot ({_np_lbl}) to your next Wake message.\n")
             elif cmd == "log":
                 n = int(tokens[1]) if (len(tokens) >= 2 and tokens[1].isdigit()) else 8
                 recs = read_recent_dev_log(limit=max(1, n), path=rt.dev_log_file)
@@ -5400,7 +6844,7 @@ def main():
             promoted_rem_notes=promoted_rem_notes,
             log_snapshots=active_snapshots,
             think_stream_on=think_stream_on,
-        )
+        notepad_paths=notepad_paths, icmd_enabled=icmd_enabled, nrem_req_mode=nrem_req_mode)
         loop_override_next = False
         last_wake_think = capture.get("think_text", "")
         wake_think_unclosed = bool(capture.get("think_unclosed", False))
@@ -5474,6 +6918,8 @@ def main():
         # Update clean history (snapshots & <think> CoT NEVER persisted; skip unclosed empty traces)
         if not (wake_think_unclosed and not reply_text):
             chat_history.append({"role": "user", "content": user_text})
+            reply_text, _inst_cmds = parse_instance_commands(reply_text)
+            _ic_steer_applied = False
             chat_history.append({"role": "assistant", "content": reply_text})
             unconsolidated_history.append({"role": "user", "content": user_text})
             unconsolidated_history.append({"role": "assistant", "content": reply_text})
@@ -5564,16 +7010,27 @@ def main():
         elif automod_on and len(vector_buffer) >= 2:
             if brake_class == "focused_continuity":
                 print(f"  [Wake Continuity] Focused analytical continuity ({brake_detail}) — skipping anti-collapse mute.")
-            ctrl_decision = run_shadow_control_pass(
-                rt=rt,
-                vector_buffer=vector_buffer,
-                telemetry_line=telemetry_line,
-                self_sim=self_sim_pre,
-                prev_applied_label=hook_label,
-                latest_user_text=user_text,
-                latest_reply_text=reply_text,
-                base_alpha=base_alpha,
-            )
+            if icmd_enabled and _inst_cmds.get("steer_raw"):
+                _ic_st_plan, _ic_st_err = resolve_instance_steer_override(
+                    _inst_cmds["steer_raw"], vector_buffer, base_alpha, assistant_name=rt.assistant_name
+                )
+                if _ic_st_plan is not None:
+                    ctrl_decision = _ic_st_plan
+                    _ic_steer_applied = True
+                    print(f"  [Instance Command !steer] Direct override -> {ctrl_decision['label']} (skipped controller pass)")
+                else:
+                    print(f"  [Instance Command !steer] {_ic_st_err} — falling back to Steering Controller.")
+            if not _ic_steer_applied:
+                ctrl_decision = run_shadow_control_pass(
+                    rt=rt,
+                    vector_buffer=vector_buffer,
+                    telemetry_line=telemetry_line,
+                    self_sim=self_sim_pre,
+                    prev_applied_label=hook_label,
+                    latest_user_text=user_text,
+                    latest_reply_text=reply_text,
+                    base_alpha=base_alpha,
+                )
             next_shadow_plan = ctrl_decision
             print(f"  [Steering-Control] {ctrl_decision['label']} | Reason: {ctrl_decision['reason']}")
         else:
@@ -5643,6 +7100,119 @@ def main():
             "reply_snippet": make_snippet(reply_text, 140),
         }
         append_dev_log(dev_record, path=rt.dev_log_file)
+        if _inst_cmds.get("raw_detected"):
+            if not icmd_enabled:
+                print(f"  [Instance Commands OFF] Ignored: {', '.join(_inst_cmds['raw_detected'])}")
+            else:
+                # 1. !notepad [focus] — unsteered, live-streamed, full unclipped context + live telemetry
+                if _inst_cmds["notepad"]:
+                    _np_inc_prev = bool(_inst_cmds.get("notepad_include_prev", False))
+                    _np_desk = resolve_notepad_desk_refs(
+                        _inst_cmds.get("notepad_refs", []),
+                        notepad_paths,
+                        memory_store,
+                        rem_log_file=rt.rem_log_file,
+                        promoted_rem_notes=promoted_rem_notes,
+                        memory_file=rt.memory_file,
+                        dream_context_chars=dream_context_chars,
+                        include_rem_think=getattr(rt, "rem_think_stream_on", False),
+                    )
+                    run_notepad_revision_pass(
+                        rt, notepad_paths, chat_history, memory_store,
+                        trigger="self-initiated !notepad",
+                        user_guidance=_inst_cmds.get("notepad_focus"),
+                        live_dev_record=dev_record,
+                        promoted_rem_notes=promoted_rem_notes,
+                    include_prev=_np_inc_prev, extra_refs=_np_desk)
+
+                # 2. Self-service 1-turn read-only snapshots (capped at MAX_SELF_SNAPSHOTS_PER_TURN)
+                _self_snaps_added = 0
+                for _arch_ver in _inst_cmds["archives"]:
+                    if _self_snaps_added >= MAX_SELF_SNAPSHOTS_PER_TURN:
+                        print(f"  [Instance Command] Snapshot cap ({MAX_SELF_SNAPSHOTS_PER_TURN}/turn) reached; skipped !archive {_arch_ver}.")
+                        break
+                    _arch_snap = format_notepad_snapshot(notepad_paths, _arch_ver)
+                    pending_log_snapshots.append({"label": f"notepad:{_arch_ver}", "content": _arch_snap})
+                    _self_snaps_added += 1
+                    print(f"  [Instance Command] Staged 1-turn read-only snapshot (!archive {_arch_ver}) for next Wake turn.")
+
+                if _inst_cmds["log_n"] is not None:
+                    if _self_snaps_added < MAX_SELF_SNAPSHOTS_PER_TURN:
+                        _log_n = _inst_cmds["log_n"]
+                        _log_recs = read_recent_dev_log(limit=_log_n, path=rt.dev_log_file)
+                        _log_snap = format_devlog_snapshot(_log_recs, rt.dev_log_file)
+                        pending_log_snapshots.append({"label": f"log({_log_n})", "content": _log_snap})
+                        _self_snaps_added += 1
+                        print(f"  [Instance Command] Staged 1-turn read-only snapshot (!log {_log_n}) for next Wake turn.")
+                    else:
+                        print(f"  [Instance Command] Snapshot cap ({MAX_SELF_SNAPSHOTS_PER_TURN}/turn) reached; skipped !log.")
+
+                if _inst_cmds["memory"]:
+                    if _self_snaps_added < MAX_SELF_SNAPSHOTS_PER_TURN:
+                        _app_rem = load_approved_rem_notes(path=rt.rem_log_file)
+                        _mem_snap = format_memory_snapshot(memory_store, _app_rem, promoted_rem_notes, rt.memory_file, rt.rem_log_file)
+                        pending_log_snapshots.append({"label": "memory", "content": _mem_snap})
+                        _self_snaps_added += 1
+                        print("  [Instance Command] Staged 1-turn read-only snapshot (!memory) for next Wake turn.")
+                    else:
+                        print(f"  [Instance Command] Snapshot cap ({MAX_SELF_SNAPSHOTS_PER_TURN}/turn) reached; skipped !memory.")
+
+                for _rem_target in _inst_cmds["rems"]:
+                    if _self_snaps_added >= MAX_SELF_SNAPSHOTS_PER_TURN:
+                        print(f"  [Instance Command] Snapshot cap ({MAX_SELF_SNAPSHOTS_PER_TURN}/turn) reached; skipped !rem {_rem_target or ''}.")
+                        break
+                    _all_rem = read_rem_log(limit=None, path=rt.rem_log_file)
+                    if _rem_target:
+                        _matched_rem = [r for r in _all_rem if str(r.get("rem_id", "")).upper() == _rem_target.upper()]
+                        _rem_snap = format_rem_snapshot(
+                            _matched_rem, rt.rem_log_file, compact=False,
+                            tick_max_chars=dream_context_chars,
+                            include_think=bool(getattr(rt, "rem_think_stream_on", False)),
+                        )
+                        _rem_lbl = _rem_target
+                    else:
+                        _rem_snap = format_rem_snapshot(_all_rem[-5:], rt.rem_log_file, compact=True)
+                        _rem_lbl = "remlog"
+                    pending_log_snapshots.append({"label": _rem_lbl, "content": _rem_snap})
+                    _self_snaps_added += 1
+                    print(f"  [Instance Command] Staged 1-turn read-only snapshot (!rem {_rem_lbl}) for next Wake turn.")
+
+                if _inst_cmds.get("help"):
+                    if _self_snaps_added < MAX_SELF_SNAPSHOTS_PER_TURN:
+                        _help_snap = format_instance_commands_snapshot(icmd_enabled=icmd_enabled, nrem_req_mode=nrem_req_mode, phasemute_nrem=post_nrem_mute_on, phasemute_rem=post_rem_mute_on)
+                        pending_log_snapshots.append({"label": "icmd", "content": _help_snap})
+                        _self_snaps_added += 1
+                        print("  [Instance Command] Staged 1-turn read-only Reference Card (!help) for next Wake turn.")
+                    else:
+                        print(f"  [Instance Command] Snapshot cap ({MAX_SELF_SNAPSHOTS_PER_TURN}/turn) reached; skipped !help.")
+
+                if _inst_cmds.get("steer_raw") and not _ic_steer_applied:
+                    print("  [Instance Command !steer] Deferred to active safety brake / cooldown (or Turn-1 baseline).")
+
+                # 3. !request_nrem [reason] — pre-execution operator gate (/nremreq ask|auto)
+                if _inst_cmds["request_nrem"]:
+                    _nr_reason = _inst_cmds.get("nrem_reason")
+                    _nr_ok, _nr_status = evaluate_nrem_request_gate(
+                        nrem_req_mode,
+                        reason=_nr_reason,
+                        unconsolidated_count=len(unconsolidated_history),
+                        assistant_name=rt.assistant_name,
+                    )
+                    if _nr_ok:
+                        print(f"  [NREM Approval] {_nr_status} — activating NREM consolidation.")
+                        _inst_nrem_trigger = f"Instance !request_nrem ({_nr_reason})" if _nr_reason else "Instance !request_nrem"
+                        chat_history, unconsolidated_history, memory_store, ran, _ = run_nrem_consolidation(
+                            rt, chat_history, unconsolidated_history, memory_store,
+                            reason=_inst_nrem_trigger, gatekeeper_mode=gatekeeper_mode, save_path=rt.memory_file,
+                        announce_post_mute=False)
+                        if ran:
+                            _pm_mute, _pm_reason, _pm_code, _pm_msg = evaluate_phase_mute_policy(
+                                "nrem", post_nrem_mute_on, pending_shadow_plan=next_shadow_plan, existing_mute_reason=mute_next_reason
+                            )
+                            mute_next_reason = _pm_reason
+                            print(_pm_msg + "\n")
+                    else:
+                        print(f"  [NREM Approval] {_nr_status}.")
         print()
 
 
