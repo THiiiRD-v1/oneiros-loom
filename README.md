@@ -149,7 +149,7 @@ Instances can invoke bounded runtime tools by placing any command at the **very 
 - `wake_loop_v5_4.py` — Self-contained v5.6.3 multi-model PyTorch runtime (Wake, 3-Tier NREM, REM, Personal Notepad, `!` Instance Command Protocol, Auto-Cal, Reasoning Adapter, 41-check `--selftest`).
 - `Oneiros_Loom_Colab.ipynb` — Zero-install Google Colab v5.6.3 notebook with interactive Control Panel.
 - `requirements.txt` — Core Python dependencies (`torch`, `transformers`, `accelerate`, `huggingface_hub`).
-- `docs/` — Architecture Specification (`Architecture_Spec_v0.8.txt`), Phase 4 design (`Phase_4.txt`), and validation protocol (`OL-v5.2-FRIT-003.txt`).
+- `docs/` — Architecture Specification (`Architecture_Spec_v0.8.txt`), Phase 4 design (`Phase_4.txt`), validation protocol (`OL-v5.2-FRIT-003.txt`), and **[What's New in v5.6 & Command Guide](docs/Whats_New_in_v5.6.md)**.
 - `evidence/` — Raw calibration/selftest logs and live trial transcripts (`T-008.txt`, `T-009.txt`, reasoning benchmarks, and sample JSON/JSONL persistence traces).
 - `workspace/<model_slug>/notepad/` *(generated at runtime)* — Per-model `active_notepad.md` and immutable `archive/v##.md` history.
 
