@@ -261,7 +261,7 @@ def detect_local_gguf(source):
 
 def resolve_device(device_name="auto"):
     """
-    v5.6.4: Resolve execution device (--device auto|cpu|cuda).
+    v5.6.5: Resolve execution device (--device auto|cpu|cuda).
     Prefers CUDA automatically when available (Colab T4/L4/A100 or local NVIDIA GPU)
     and falls back cleanly to CPU otherwise.
     """
@@ -284,7 +284,7 @@ def resolve_device(device_name="auto"):
 def resolve_dtype(dtype_name, is_gguf, device=None):
     """
     Resolve CLI --dtype (auto|bfloat16|float16|float32).
-    In 'auto' mode (v5.6.4):
+    In 'auto' mode (v5.6.5):
       - On CUDA: native bfloat16 on Ampere/Ada/Hopper+ (L4/A100/RTX 30+),
         fast hardware float16 on Turing/older GPUs (T4).
       - On CPU: RAM-safe bfloat16 for both HF checkpoints and local GGUFs.
@@ -313,6 +313,101 @@ def resolve_dtype(dtype_name, is_gguf, device=None):
     return torch.bfloat16, "bfloat16 (auto: HF checkpoint)"
 
 
+def infer_assistant_display_name(model_label="", model_type=""):
+    """
+    v5.6.5 Dynamic model-aware display name resolver:
+    Extracts the loaded model's name directly from the HF repo ID, local
+    path/GGUF filename, or config.model_type fallback—so fine-tunes (Hermes) and
+    new architectures (OLMoE, Falcon, Jamba, LFM, unseen repos) never fall back
+    to generic "Assistant" while keeping all v5.4 persistence slugs untouched.
+    """
+    _CANONICAL = {
+        "qwen": "Qwen",
+        "qwq": "QwQ",
+        "gemma": "Gemma",
+        "llama": "Llama",
+        "mistral": "Mistral",
+        "mixtral": "Mixtral",
+        "ministral": "Ministral",
+        "codestral": "Codestral",
+        "devstral": "Devstral",
+        "deepseek": "DeepSeek",
+        "granite": "Granite",
+        "smol": "Smol",
+        "smollm": "Smol",
+        "phi": "Phi",
+        "olmoe": "OLMoE",
+        "olmo": "OLMo",
+        "falcon": "Falcon",
+        "hermes": "Hermes",
+        "jamba": "Jamba",
+        "nemotron": "Nemotron",
+        "minicpm": "MiniCPM",
+        "internlm": "InternLM",
+        "zephyr": "Zephyr",
+        "yi": "Yi",
+        "glm": "GLM",
+        "chatglm": "ChatGLM",
+        "lfm": "LFM",
+        "bamba": "Bamba",
+        "command": "Command",
+        "solar": "Solar",
+        "aya": "Aya",
+        "kimi": "Kimi",
+        "starcoder": "StarCoder",
+        "gpt": "GPT",
+        "exaone": "EXAONE",
+        "mamba": "Mamba",
+        "rwkv": "RWKV",
+        "baichuan": "Baichuan",
+        "vicuna": "Vicuna",
+        "orca": "Orca",
+        "dolphin": "Dolphin",
+    }
+    _NOISE = {
+        "meta", "ibm", "google", "microsoft", "allenai", "tiiuae", "nousresearch",
+        "huggingfacetb", "c4ai", "ai", "the", "model", "models", "checkpoint",
+        "instruct", "chat", "base", "it", "gguf", "fp16", "bf16", "fp32",
+        "int4", "int8", "awq", "gptq", "abliterated", "heretic", "novision",
+        "distill", "tiny", "mini", "small", "medium", "large", "pro", "ultra",
+        "text", "causal", "lm", "hf", "pt", "bin", "safetensors",
+    }
+    _SIZE_OR_VER = re.compile(
+        r"^(?:\d+(?:\.\d+)?[bmkt]?|v\d+(?:\.\d+)?|q\d+(?:_k_[msl])?|r\d+|h\d+)$",
+        re.IGNORECASE,
+    )
+    _LONG_PREFIXES = sorted((k for k in _CANONICAL if len(k) >= 4), key=len, reverse=True)
+
+    def _resolve_from_str(raw_val):
+        s = (raw_val or "").strip()
+        if not s:
+            return None
+        base = re.split(r"[/\\]", s.rstrip("/\\"))[-1]
+        base = re.sub(r"\.(?:gguf|safetensors|bin|pt|pth|json)$", "", base, flags=re.IGNORECASE)
+        tokens = [t for t in re.split(r"[-_.\s]+", base) if t]
+        for tok in tokens:
+            low = tok.lower()
+            if low in _NOISE or _SIZE_OR_VER.match(low):
+                continue
+            stem = re.sub(r"\d+$", "", tok)
+            stem_low = stem.lower()
+            if not stem_low or stem_low in _NOISE:
+                continue
+            if stem_low in _CANONICAL:
+                return _CANONICAL[stem_low]
+            for pref in _LONG_PREFIXES:
+                if stem_low.startswith(pref):
+                    return _CANONICAL[pref]
+            if any(c.isupper() for c in stem) and any(c.islower() for c in stem):
+                return stem
+            if stem.isupper() and len(stem) <= 6:
+                return stem
+            return stem.capitalize()
+        return None
+
+    return _resolve_from_str(model_label) or _resolve_from_str(model_type) or "Assistant"
+
+
 def resolve_model_spec(model_arg):
     """
     Resolve a CLI --model argument (preset alias, local .gguf file, local folder, or HF repo ID)
@@ -335,24 +430,8 @@ def resolve_model_spec(model_arg):
         low = source.lower()
         profile_hint = "gemma2" if "gemma" in low else "qwen"
         # v5.4 Display-Name Polish (check DeepSeek before Qwen so DeepSeek-R1-Distill-Qwen -> DeepSeek)
-        if "deepseek" in low:
-            assistant_hint = "DeepSeek"
-        elif "granite" in low:
-            assistant_hint = "Granite"
-        elif "smol" in low:
-            assistant_hint = "Smol"
-        elif "gemma" in low:
-            assistant_hint = "Gemma"
-        elif "qwen" in low:
-            assistant_hint = "Qwen"
-        elif "llama" in low:
-            assistant_hint = "Llama"
-        elif "mistral" in low:
-            assistant_hint = "Mistral"
-        elif "phi" in low:
-            assistant_hint = "Phi"
-        else:
-            assistant_hint = "Assistant"
+        # v5.6.5 Dynamic model-aware display name (preserves persistence slugs)
+        assistant_hint = infer_assistant_display_name(source)
         display_label = source
 
     paths = build_persistence_paths(slug)
@@ -442,7 +521,7 @@ class IntraTickLoopStopper(StoppingCriteria):
 class GenerationTelemetryRecorder:
     """
     Read-only capture buffer for ~2/3-depth activations produced during model.generate().
-    v5.6.4: Always detaches captured activations to CPU float32 so telemetry, vector_buffer,
+    v5.6.5: Always detaches captured activations to CPU float32 so telemetry, vector_buffer,
     and cosine math stay uniformly on CPU with zero GPU VRAM accumulation.
     """
     def __init__(self, capture_post=False):
@@ -1307,6 +1386,9 @@ class OneirosRuntime:
         )
         self.profile = copy.deepcopy(MODEL_PROFILES.get(profile_key, MODEL_PROFILES["qwen"]))
         self.assistant_name = "Gemma" if self.is_gemma else self.spec["assistant_hint"]
+        if getattr(self, "assistant_name", "Assistant") == "Assistant":
+            _lbl_fb = self.spec.get("display_label", "") if isinstance(getattr(self, "spec", None), dict) else ""
+            self.assistant_name = infer_assistant_display_name(_lbl_fb, getattr(self, "model_type", ""))
 
         # Isolated per-model v5.4 persistence paths
         self.memory_file = self.spec["memory_file"]
@@ -2106,7 +2188,7 @@ MAX_NOTEPAD_DESK_REFS = 2
 
 def parse_notepad_modifiers(raw_arg):
     """
-    v5.6.4: Parse opt-in desk pull modifiers from !notepad or /reflect arguments.
+    v5.6.5: Parse opt-in desk pull modifiers from !notepad or /reflect arguments.
     Supported modifiers (case-insensitive, anywhere in argument string):
       +prev / +previous  -> explicitly load prior active_notepad.md onto desk (blank slate by default)
       +memory / +mem     -> load read-only NREM memory snapshot onto desk
@@ -2156,7 +2238,7 @@ def resolve_notepad_desk_refs(
     include_rem_think=False,
 ):
     """
-    v5.6.4: Resolve opt-in +memory / +R# / +v## notepad desk references in Python
+    v5.6.5: Resolve opt-in +memory / +R# / +v## notepad desk references in Python
     BEFORE the single unsteered notepad writing pass (zero extra inference passes).
     """
     resolved = []
@@ -2203,7 +2285,7 @@ def normalize_phasemute_mode(val, default="on"):
 
 def evaluate_phase_mute_policy(phase_name, mode, pending_shadow_plan=None, existing_mute_reason=None):
     """
-    v5.6.4 Smart Phase Auto-Mute Policy (/phasemute [nrem|rem] on|off|strict):
+    v5.6.5 Smart Phase Auto-Mute Policy (/phasemute [nrem|rem] on|off|strict):
       1. Hard safety brakes (anti-collapse / stagnation / post-burst / loop-recovery) ALWAYS win.
       2. mode == 'off'    -> skip phase auto-mute; preserve Wake steering plan.
       3. mode == 'on'     -> smart default: preserve self-directed !steer (source == 'instance_steer');
@@ -2258,7 +2340,7 @@ def evaluate_phase_mute_policy(phase_name, mode, pending_shadow_plan=None, exist
 
 def _unwrap_standalone_cmd_line(line):
     """
-    v5.6.4: Peel symmetric outer Markdown formatting wrappers (**...**, __...__, `...`, *...*, _..._)
+    v5.6.5: Peel symmetric outer Markdown formatting wrappers (**...**, __...__, `...`, *...*, _..._)
     ONLY when a standalone line wraps a single ! command (e.g., **`!steer BLEND T6 T4 FIRM`**).
     Mid-sentence mentions or lines with trailing prose outside wrappers stay untouched.
     """
@@ -2280,7 +2362,7 @@ def _unwrap_standalone_cmd_line(line):
 
 def parse_instance_commands(reply_text):
     """
-    v5.6.4: Parse line-start anchored ! instance commands from a Wake reply and strip
+    v5.6.5: Parse line-start anchored ! instance commands from a Wake reply and strip
     only valid command lines from stored conversational text.
     Accepts standalone Markdown-wrapped command lines (e.g., **`!steer BLEND T6 T4 FIRM`**),
     while mid-sentence mentions (e.g., "I'll hold off on `!notepad`") are NEVER triggered.
@@ -2375,7 +2457,7 @@ def parse_instance_commands(reply_text):
 
 def resolve_instance_steer_override(steer_raw, vector_buffer, base_alpha, assistant_name="Model"):
     """
-    v5.6.4: Validate and resolve a direct waking `!steer <CMD>` override through the
+    v5.6.5: Validate and resolve a direct waking `!steer <CMD>` override through the
     existing bounded parse_control_decision() parser.
     - Enforces cruise cap (<= 0.60 on KEEP), burst caps (<= 1.20 on BOOST/BLEND), and
       valid buffered turn IDs.
@@ -2415,7 +2497,7 @@ def format_instance_commands_snapshot(
     pm_n = normalize_phasemute_mode(phasemute_nrem, default="on")
     pm_r = normalize_phasemute_mode(phasemute_rem, default="on")
     return "\n".join([
-        f"INSTANCE COMMAND REFERENCE CARD (v5.6.4 | Status: {status_str} | !request_nrem: {nrem_str} | /phasemute: nrem={pm_n}, rem={pm_r})",
+        f"INSTANCE COMMAND REFERENCE CARD (v5.6.5 | Status: {status_str} | !request_nrem: {nrem_str} | /phasemute: nrem={pm_n}, rem={pm_r})",
         "ACTIVATION RULE: Place each command at the VERY START of its own line at the end of your reply.",
         "Mentioning a command mid-sentence (or inside prose) will NEVER trigger it.",
         f"SNAPSHOT LIMIT: At most {MAX_SELF_SNAPSHOTS_PER_TURN} read-only Wake snapshots can be staged per turn.",
@@ -2573,7 +2655,7 @@ def run_notepad_revision_pass(
     extra_refs=None,
 ):
     """
-    v5.6.4 Blank-Slate-by-Default Unsteered (alpha=0.0, allow_thinking=False), live-streamed
+    v5.6.5 Blank-Slate-by-Default Unsteered (alpha=0.0, allow_thinking=False), live-streamed
     personal notepad revision pass executed OUTSIDE Wake telemetry capture.
     - By default (include_prev=False), starts from a FRESH BLANK .md canvas so older drafts
       never induce copy-paste inertia (any prior active_notepad.md auto-archives immutably into
@@ -3095,7 +3177,7 @@ VOICE_VIOLATION_PATTERN = re.compile(
 )
 
 DELTA_NOVELTY_PATTERN = re.compile(
-    r"\b(not|rather than|instead of|correction|corrected|actually|clarified|clarification|"
+    r"\b(not|rather than|instead of|correction|corrected|actually|clarified|clarifying|clarification|updating|revising|"
     r"real-time|live|contrary|no longer|updated|revised|misunderstood|fixed)\b",
     re.IGNORECASE,
 )
@@ -3513,7 +3595,7 @@ def run_shadow_control_pass(
     base_alpha,
 ):
     """
-    v5.6.4 Unclipped (1000-char), de-biased low-temperature Steering Controller pass:
+    v5.6.5 Unclipped (1000-char), de-biased low-temperature Steering Controller pass:
     - Raises user & assistant snippets from 160 -> 1000 chars so late-turn steering cues are visible.
     - Replaces hardcoded `ACTION: KEEP NORMAL` example with a neutral placeholder.
     - Honors explicit steering choices from EITHER the user OR the instance without turning
@@ -3616,7 +3698,7 @@ def build_wake_system_prompt(
     """
     Build Wake's grounded system prompt.
     REM notes are NEVER auto-injected; they appear ONLY if explicitly passed via /promote.
-    v5.6.4: Compact 1-line ! Instance Command index noting blank-slate !notepad + desk pulls
+    v5.6.5: Compact 1-line ! Instance Command index noting blank-slate !notepad + desk pulls
     and smart !steer phase continuity; full syntax & examples available via /show icmd or !help.
     """
     memory_sections = []
@@ -4288,7 +4370,7 @@ def build_devlog_digest(dev_entries):
 
 def build_rem_seed(rt, memory_store, chat_history, dev_entries, custom_seed=None):
     """
-    Read-only REM seed construction (v5.6.4):
+    Read-only REM seed construction (v5.6.5):
       1. Custom user seed -> seed_source="user_custom".
       2. Latest Tier-3 NREM first-person self-reflection -> seed_source="auto_nrem_reflection".
       3. Fallback: latest Tier-2 NREM summary, recent Wake exchange, or idle default -> seed_source="auto_nrem_devlog".
@@ -4764,7 +4846,7 @@ def run_rem_sandbox(
 def run_calibration_diagnostic(rt):
     """Measure live post-hoc & generation-time repeat-vs-shift cosine geometry + CPU wall-clock speed."""
     print("\n=========================================================================")
-    print(f"  ONEIROS LOOM v5.6.4 — MODEL CALIBRATION DIAGNOSTIC ({rt.model_label})")
+    print(f"  ONEIROS LOOM v5.6.5 — MODEL CALIBRATION DIAGNOSTIC ({rt.model_label})")
     print(
         f"  Arch: {rt.model_type} | Layers: {rt.num_layers} | Sensor: L{rt.sensor_layer} "
         f"(idx {rt.hook_block_idx}, {getattr(rt, 'sensor_layer_note', 'default')}) | Hidden: {rt.model.config.hidden_size} | "
@@ -4872,7 +4954,7 @@ def run_regression_suite(rt):
                isolation, reasoning profile & sharp-entropy brake, ThinkAwareStreamer + /dreamcontext + budgets)
     """
     print("\n=========================================================================")
-    print(f"  ONEIROS LOOM v5.6.4 — CONTROLLED REGRESSION TEST SUITE (42 CHECKS | {rt.profile['name']})")
+    print(f"  ONEIROS LOOM v5.6.5 — CONTROLLED REGRESSION TEST SUITE (43 CHECKS | {rt.profile['name']})")
     print("=========================================================================")
     results = []
 
@@ -5955,7 +6037,7 @@ def run_regression_suite(rt):
     )
     record("T39", "NREM Tier-3 self-reflections & Wake mount", t39_ok, f"count={len(t39_mem.get('self_reflections', []))}, mounted={'continuity hypotheses evolve' in t39_sys}")
 
-    # --- T40: v5.6.4 Personal Notepad, Full `!` Protocol (!steer, !help, !read_archive) & NREM Gate ---
+    # --- T40: v5.6.5 Personal Notepad, Full `!` Protocol (!steer, !help, !read_archive) & NREM Gate ---
     import tempfile
     import shutil as _shutil
     t40_tmp = tempfile.mkdtemp(prefix="oneiros_notepad_test_")
@@ -6039,7 +6121,7 @@ def run_regression_suite(rt):
     finally:
         _shutil.rmtree(t40_tmp, ignore_errors=True)
 
-    # --- T41: v5.6.4 Blank-Slate !notepad + Desk Pulls, Tier-3 REM Auto-Seed & Smart !steer Phase-Mute ---
+    # --- T41: v5.6.5 Blank-Slate !notepad + Desk Pulls, Tier-3 REM Auto-Seed & Smart !steer Phase-Mute ---
     try:
         import tempfile as _tf41
         # 1) Modifier parser + cap at MAX_NOTEPAD_DESK_REFS (2)
@@ -6139,9 +6221,9 @@ def run_regression_suite(rt):
     except Exception as _e41:
         _t41_ok = False
         _t41_detail = f"exception: {_e41}"
-    record("T41", "v5.6.4 blank-slate !notepad, Tier-3 REM seed & smart !steer phase-mute", _t41_ok, _t41_detail)
+    record("T41", "v5.6.5 blank-slate !notepad, Tier-3 REM seed & smart !steer phase-mute", _t41_ok, _t41_detail)
 
-    # --- T42: v5.6.4 Device Routing, /paste Multi-Line Reader & Wrapped Standalone ! Commands ---
+    # --- T42: v5.6.5 Device Routing, /paste Multi-Line Reader & Wrapped Standalone ! Commands ---
     try:
         _dev_cpu, _dev_cpu_lbl = resolve_device("cpu")
         _dev_auto, _dev_auto_lbl = resolve_device("auto")
@@ -6193,7 +6275,36 @@ def run_regression_suite(rt):
     except Exception as _e42:
         _t42_ok = False
         _t42_detail = f"exception: {_e42}"
-    record("T42", "v5.6.4 CUDA/CPU routing, /paste & wrapped standalone ! cmds", _t42_ok, _t42_detail)
+    record("T42", "v5.6.5 CUDA/CPU routing, /paste & wrapped standalone ! cmds", _t42_ok, _t42_detail)
+
+    # --- T43: v5.6.5 Dynamic model-aware display name resolution ---
+    try:
+        _t43_specs = [
+            ("NousResearch/Hermes-3-Llama-3.1-8B", "Hermes"),
+            ("allenai/OLMoE-1B-7B-0125-Instruct", "OLMoE"),
+            ("tiiuae/Falcon-H1-7B-Instruct", "Falcon"),
+            ("ibm-granite/granite-4.0-h-tiny", "Granite"),
+            ("HuggingFaceTB/SmolLM2-1.7B-Instruct", "Smol"),
+            ("acme/NovaSpark-7B-Instruct", "NovaSpark"),
+        ]
+        _t43_got = []
+        _t43_ok = True
+        for _repo, _exp in _t43_specs:
+            _sp = resolve_model_spec(_repo)
+            _got = (_sp.get("assistant_hint") or _sp.get("assistant_name")) if isinstance(_sp, dict) else None
+            _t43_got.append(f"{_exp}={_got}")
+            if _got != _exp or not isinstance(_sp, dict) or not _sp.get("source"):
+                _t43_ok = False
+        _t43_fb1 = infer_assistant_display_name("", "granitemoehybrid")
+        _t43_fb2 = infer_assistant_display_name("", "")
+        if _t43_fb1 != "Granite" or _t43_fb2 != "Assistant":
+            _t43_ok = False
+        _t43_detail = ", ".join(_t43_got) + f", fallback={_t43_fb1}/{_t43_fb2}"
+    except Exception as _t43_exc:
+        _t43_ok = False
+        _t43_detail = f"exception: {_t43_exc}"
+    record("T43", "v5.6.5 dynamic model-aware display names", _t43_ok, _t43_detail)
+
 
     passed_count = sum(1 for _, _, ok, _ in results if ok)
     print("-------------------------------------------------------------------------")
@@ -6207,7 +6318,7 @@ def run_regression_suite(rt):
 # =========================================================================
 def read_multiline_paste(initial_line="", input_fn=None):
     """
-    v5.6.4: Read a multi-line user prompt at You: preserving real line breaks until
+    v5.6.5: Read a multi-line user prompt at You: preserving real line breaks until
     a standalone '/end' line submits it (or '/cancel' aborts cleanly).
     """
     fn = input_fn or input
@@ -6235,7 +6346,7 @@ def read_multiline_paste(initial_line="", input_fn=None):
 
 def parse_cli_args(argv=None):
     parser = argparse.ArgumentParser(
-        description="Oneiros Loom v5.6.4 — Multi-Model Wake/NREM/REM Runtime (CUDA + Universal Reasoning Adapter)"
+        description="Oneiros Loom v5.6.5 — Multi-Model Wake/NREM/REM Runtime (CUDA + Universal Reasoning Adapter)"
     )
     parser.add_argument(
         "--model", default="qwen",
@@ -6393,7 +6504,7 @@ def main():
     wake_think_lbl = "ON" if rt.should_think_for_phase("wake") else "OFF"
     rem_think_lbl = "ON" if rt.should_think_for_phase("rem_tick") else "OFF"
     print("\n=========================================================================")
-    print("  ONEIROS LOOM — WAKE LOOP v5.6.4 (UNIVERSAL REASONING ADAPTER + HARDENED)")
+    print("  ONEIROS LOOM — WAKE LOOP v5.6.5 (UNIVERSAL REASONING ADAPTER + HARDENED)")
     print(
         f"  Session: {session_id} | Model: {rt.model_label} ({rt.actual_dtype} | {rt.device_reason}) | "
         f"Layer {rt.sensor_layer}/{rt.num_layers}"
