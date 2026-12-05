@@ -259,18 +259,55 @@ def detect_local_gguf(source):
     return source, None
 
 
-def resolve_dtype(dtype_name, is_gguf):
+def resolve_device(device_name="auto"):
     """
-    Resolve CLI --dtype (auto|bfloat16|float32).
-    In 'auto' mode (v5.3 P3):
-      - Local GGUF checkpoints default to torch.float32 (eliminates CPU bf16 cast overhead & sharpens cosine gap).
-      - Standard Hugging Face checkpoints default to torch.bfloat16.
+    v5.6.4: Resolve execution device (--device auto|cpu|cuda).
+    Prefers CUDA automatically when available (Colab T4/L4/A100 or local NVIDIA GPU)
+    and falls back cleanly to CPU otherwise.
+    """
+    choice = (device_name or "auto").strip().lower()
+    cuda_ok = bool(torch.cuda.is_available())
+    if choice == "cpu":
+        return torch.device("cpu"), "cpu (explicit)"
+    if choice == "cuda":
+        if cuda_ok:
+            gpu_name = torch.cuda.get_device_name(0)
+            return torch.device("cuda"), f"cuda: explicit ({gpu_name})"
+        print("  [Warning] --device cuda requested, but CUDA is unavailable; falling back to CPU.")
+        return torch.device("cpu"), "cpu (fallback: no CUDA)"
+    if cuda_ok:
+        gpu_name = torch.cuda.get_device_name(0)
+        return torch.device("cuda"), f"cuda: auto ({gpu_name})"
+    return torch.device("cpu"), "cpu (auto)"
+
+
+def resolve_dtype(dtype_name, is_gguf, device=None):
+    """
+    Resolve CLI --dtype (auto|bfloat16|float16|float32).
+    In 'auto' mode (v5.6.4):
+      - On CUDA: native bfloat16 on Ampere/Ada/Hopper+ (L4/A100/RTX 30+),
+        fast hardware float16 on Turing/older GPUs (T4).
+      - On CPU: RAM-safe bfloat16 for both HF checkpoints and local GGUFs.
     """
     choice = (dtype_name or "auto").strip().lower()
     if choice == "float32":
         return torch.float32, "float32 (explicit)"
     if choice == "bfloat16":
         return torch.bfloat16, "bfloat16 (explicit)"
+    if choice == "float16":
+        return torch.float16, "float16 (explicit)"
+
+    dev_type = getattr(device, "type", str(device or "cpu")).lower()
+    if dev_type == "cuda" and torch.cuda.is_available():
+        try:
+            cc_major = torch.cuda.get_device_capability(0)[0]
+        except Exception:
+            cc_major = 0
+        bf16_ok = bool(getattr(torch.cuda, "is_bf16_supported", lambda: False)()) and (cc_major >= 8)
+        if bf16_ok:
+            return torch.bfloat16, "bfloat16 (auto: CUDA native bf16)"
+        return torch.float16, "float16 (auto: CUDA T4/fp16)"
+
     if is_gguf:
         return torch.bfloat16, "bfloat16 (auto: RAM-safe CPU default)"
     return torch.bfloat16, "bfloat16 (auto: HF checkpoint)"
@@ -405,15 +442,8 @@ class IntraTickLoopStopper(StoppingCriteria):
 class GenerationTelemetryRecorder:
     """
     Read-only capture buffer for ~2/3-depth activations produced during model.generate().
-
-    Token alignment contract (use_cache=True, T generated tokens y_0 .. y_{T-1}):
-      - Prefill forward pass (step 0 OR seq_len > 1): prefill_last_pos predicts y_0.
-        Captured for diagnostics only; NEVER modified and NEVER mixed into reply vector.
-        v5.3 P6: step-0 guard guarantees prefill classification even on 1-token prompts.
-      - Decode forward passes (step >= 1 and seq_len == 1, k = 0 .. T-2): decode_pre_steps[k]
-        is the target-layer output when generated token y_k is fed back to predict y_{k+1}.
-      - When steering is ON, decode_post_steps[k] captures target-layer output immediately
-        AFTER the Mode C Gen-Only steering delta is applied.
+    v5.6.4: Always detaches captured activations to CPU float32 so telemetry, vector_buffer,
+    and cosine math stay uniformly on CPU with zero GPU VRAM accumulation.
     """
     def __init__(self, capture_post=False):
         self.capture_post = capture_post
@@ -434,9 +464,9 @@ class GenerationTelemetryRecorder:
                 is_prefill = (self.forward_pass_count == 1) or (hidden.shape[1] > 1)
                 if is_prefill:
                     self.prefill_calls += 1
-                    self.prefill_last_pos = hidden[0, -1, :].detach().float().clone()
+                    self.prefill_last_pos = hidden[0, -1, :].detach().float().cpu().clone()
                 elif hidden.shape[1] == 1:
-                    self.decode_pre_steps.append(hidden[0, 0, :].detach().float().clone())
+                    self.decode_pre_steps.append(hidden[0, 0, :].detach().float().cpu().clone())
             except Exception as exc:
                 self.error = f"pre_hook_error: {exc}"
             return None
@@ -450,7 +480,7 @@ class GenerationTelemetryRecorder:
                 self.post_forward_pass_count += 1
                 is_prefill = (self.post_forward_pass_count == 1) or (hidden.shape[1] > 1)
                 if (not is_prefill) and hidden.shape[1] == 1:
-                    self.decode_post_steps.append(hidden[0, 0, :].detach().float().clone())
+                    self.decode_post_steps.append(hidden[0, 0, :].detach().float().cpu().clone())
             except Exception as exc:
                 self.error = f"post_hook_error: {exc}"
             return None
@@ -1204,10 +1234,11 @@ def select_sensor_layer(config, num_layers):
 
 class OneirosRuntime:
     """Unified multi-model PyTorch runtime (HF Hub + local GGUF via transformers)."""
-    def __init__(self, model_arg="qwen", dtype_name="auto", enable_thinking=False, num_threads=None):
+    def __init__(self, model_arg="qwen", dtype_name="auto", enable_thinking=False, num_threads=None, device_name="auto"):
         if num_threads is not None and num_threads > 0:
             torch.set_num_threads(int(num_threads))
         self.cpu_threads = torch.get_num_threads()
+        self.device, self.device_reason = resolve_device(device_name)
 
         self.spec = resolve_model_spec(model_arg)
         self.enable_thinking = enable_thinking
@@ -1215,14 +1246,16 @@ class OneirosRuntime:
 
         load_dir, gguf_file = detect_local_gguf(self.model_source)
         self.gguf_filename = gguf_file
-        self.load_dtype, self.dtype_reason = resolve_dtype(dtype_name, is_gguf=bool(gguf_file))
+        self.load_dtype, self.dtype_reason = resolve_dtype(
+            dtype_name, is_gguf=bool(gguf_file), device=self.device
+        )
 
         t_load_start = time.perf_counter()
         if gguf_file:
             print(f"Found local GGUF: {gguf_file}")
             print(
                 f"Loading via transformers into PyTorch ({self.load_dtype} | {self.dtype_reason} | "
-                f"CPU threads={self.cpu_threads}) — CPU dequant takes ~30-60s..."
+                f"Device={self.device_reason} | CPU threads={self.cpu_threads})..."
             )
             self.tokenizer = AutoTokenizer.from_pretrained(load_dir, gguf_file=gguf_file)
             try:
@@ -1237,7 +1270,7 @@ class OneirosRuntime:
         else:
             print(
                 f"Loading model: {self.model_source} ({self.load_dtype} | {self.dtype_reason} | "
-                f"CPU threads={self.cpu_threads})..."
+                f"Device={self.device_reason} | CPU threads={self.cpu_threads})..."
             )
             self.tokenizer = AutoTokenizer.from_pretrained(self.model_source)
             try:
@@ -1245,6 +1278,9 @@ class OneirosRuntime:
             except TypeError:
                 self.model = AutoModelForCausalLM.from_pretrained(self.model_source, torch_dtype=self.load_dtype)
             self.model_label = self.model_source
+
+        if self.device.type != "cpu":
+            self.model = self.model.to(self.device)
         self.load_seconds = time.perf_counter() - t_load_start
 
         self.model.eval()
@@ -1314,7 +1350,7 @@ class OneirosRuntime:
         print(
             f"Loaded {self.model_type} ({self.assistant_name}) in {self.load_seconds:.2f}s | "
             f"{self.num_layers} layers | Hidden dim: {self.model.config.hidden_size} | "
-            f"dtype: {self.actual_dtype} | CPU threads: {self.cpu_threads}"
+            f"dtype: {self.actual_dtype} | Device: {self.device_reason}"
         )
         think_tag = (
             f"{self.thinking_mode}({self.thinking_kwarg})"
@@ -1446,11 +1482,15 @@ class OneirosRuntime:
         return formatted
 
     def tokenize_prompt(self, formatted_text):
-        """Tokenize without prepending a duplicate BOS token when chat template already emitted one."""
+        """Tokenize without prepending a duplicate BOS token and route tensors onto active device."""
         add_special = not (
             self.tokenizer.bos_token and formatted_text.startswith(self.tokenizer.bos_token)
         )
-        return self.tokenizer(formatted_text, return_tensors="pt", add_special_tokens=add_special)
+        inputs = self.tokenizer(formatted_text, return_tensors="pt", add_special_tokens=add_special)
+        dev = getattr(self, "device", None)
+        if dev is not None and dev.type != "cpu":
+            inputs = {k: (v.to(dev) if hasattr(v, "to") else v) for k, v in inputs.items()}
+        return inputs
 
     def inspect_text_posthoc(self, text):
         """
@@ -1461,6 +1501,9 @@ class OneirosRuntime:
         self.posthoc_call_count += 1
         clean = (text or "").strip() or "."
         inputs = self.tokenizer(clean, return_tensors="pt")
+        dev = getattr(self, "device", None)
+        if dev is not None and dev.type != "cpu":
+            inputs = {k: (v.to(dev) if hasattr(v, "to") else v) for k, v in inputs.items()}
         with torch.no_grad():
             outputs = self.model(**inputs, output_hidden_states=True)
 
@@ -1471,7 +1514,7 @@ class OneirosRuntime:
 
         mid_tokens = outputs.hidden_states[self.sensor_layer][0].float()
         pooled = mid_tokens[1:].mean(dim=0) if mid_tokens.shape[0] > 1 else mid_tokens.mean(dim=0)
-        return pooled, entropy
+        return pooled.detach().cpu(), entropy
 
     def get_cached_posthoc_centered_vec(self, text):
         """
@@ -1498,6 +1541,9 @@ class OneirosRuntime:
         Core Wake/REM generation helper with strictly separated read-only observation hooks,
         Mode C Gen-Only steering (Step-0 guarded), dual EOS handling, and fast generation-time entropy.
         """
+        dev = getattr(self, "device", None)
+        if dev is not None and dev.type != "cpu":
+            gen_inputs = {k: (v.to(dev) if hasattr(v, "to") else v) for k, v in gen_inputs.items()}
         steering_active = (steering_vec is not None and alpha > 0.0)
         recorder = GenerationTelemetryRecorder(capture_post=steering_active)
         layer = self.model.model.layers[self.hook_block_idx]
@@ -1559,7 +1605,7 @@ class OneirosRuntime:
                 h.remove()
 
         prompt_len = gen_inputs["input_ids"].shape[1]
-        new_token_ids = gen_out.sequences[0][prompt_len:]
+        new_token_ids = gen_out.sequences[0][prompt_len:].detach().cpu()
         prefilled_think = (
             bool(prompt_prefilled_think)
             if prompt_prefilled_think is not None
@@ -2060,7 +2106,7 @@ MAX_NOTEPAD_DESK_REFS = 2
 
 def parse_notepad_modifiers(raw_arg):
     """
-    v5.6.3: Parse opt-in desk pull modifiers from !notepad or /reflect arguments.
+    v5.6.4: Parse opt-in desk pull modifiers from !notepad or /reflect arguments.
     Supported modifiers (case-insensitive, anywhere in argument string):
       +prev / +previous  -> explicitly load prior active_notepad.md onto desk (blank slate by default)
       +memory / +mem     -> load read-only NREM memory snapshot onto desk
@@ -2110,7 +2156,7 @@ def resolve_notepad_desk_refs(
     include_rem_think=False,
 ):
     """
-    v5.6.3: Resolve opt-in +memory / +R# / +v## notepad desk references in Python
+    v5.6.4: Resolve opt-in +memory / +R# / +v## notepad desk references in Python
     BEFORE the single unsteered notepad writing pass (zero extra inference passes).
     """
     resolved = []
@@ -2157,7 +2203,7 @@ def normalize_phasemute_mode(val, default="on"):
 
 def evaluate_phase_mute_policy(phase_name, mode, pending_shadow_plan=None, existing_mute_reason=None):
     """
-    v5.6.3 Smart Phase Auto-Mute Policy (/phasemute [nrem|rem] on|off|strict):
+    v5.6.4 Smart Phase Auto-Mute Policy (/phasemute [nrem|rem] on|off|strict):
       1. Hard safety brakes (anti-collapse / stagnation / post-burst / loop-recovery) ALWAYS win.
       2. mode == 'off'    -> skip phase auto-mute; preserve Wake steering plan.
       3. mode == 'on'     -> smart default: preserve self-directed !steer (source == 'instance_steer');
@@ -2210,11 +2256,34 @@ def evaluate_phase_mute_policy(phase_name, mode, pending_shadow_plan=None, exist
     )
 
 
+def _unwrap_standalone_cmd_line(line):
+    """
+    v5.6.4: Peel symmetric outer Markdown formatting wrappers (**...**, __...__, `...`, *...*, _..._)
+    ONLY when a standalone line wraps a single ! command (e.g., **`!steer BLEND T6 T4 FIRM`**).
+    Mid-sentence mentions or lines with trailing prose outside wrappers stay untouched.
+    """
+    s = (line or "").strip()
+    if not s or s.startswith("!"):
+        return s
+    changed = True
+    while changed and len(s) >= 3:
+        changed = False
+        for tok in ("**", "__", "`", "*", "_"):
+            if s.startswith(tok) and s.endswith(tok) and len(s) > 2 * len(tok):
+                inner = s[len(tok):-len(tok)].strip()
+                if inner:
+                    s = inner
+                    changed = True
+                    break
+    return s
+
+
 def parse_instance_commands(reply_text):
     """
-    v5.6.3: Parse line-start anchored ! instance commands from a Wake reply and strip
+    v5.6.4: Parse line-start anchored ! instance commands from a Wake reply and strip
     only valid command lines from stored conversational text.
-    Mid-sentence mentions (e.g., "I'll hold off on !notepad") are NEVER triggered.
+    Accepts standalone Markdown-wrapped command lines (e.g., **`!steer BLEND T6 T4 FIRM`**),
+    while mid-sentence mentions (e.g., "I'll hold off on `!notepad`") are NEVER triggered.
 
     Supported commands (must appear at VERY START of their own line):
       !notepad [+prev] [+memory] [+R#] [+v##] [optional focus note]
@@ -2245,14 +2314,15 @@ def parse_instance_commands(reply_text):
     }
     kept_lines = []
     for line in (reply_text or "").splitlines():
-        m = INSTANCE_CMD_LINE_RE.match(line)
+        cand = _unwrap_standalone_cmd_line(line)
+        m = INSTANCE_CMD_LINE_RE.match(cand)
         if not m:
             kept_lines.append(line)
             continue
         cmd = m.group(1).lower()
         arg = (m.group(2) or "").strip()
         arg_clean = arg.lstrip(":-\u2014\u2013 ").strip()
-        cmds["raw_detected"].append(line.strip())
+        cmds["raw_detected"].append(cand)
 
         if cmd == "notepad":
             cmds["notepad"] = True
@@ -2305,7 +2375,7 @@ def parse_instance_commands(reply_text):
 
 def resolve_instance_steer_override(steer_raw, vector_buffer, base_alpha, assistant_name="Model"):
     """
-    v5.6.3: Validate and resolve a direct waking `!steer <CMD>` override through the
+    v5.6.4: Validate and resolve a direct waking `!steer <CMD>` override through the
     existing bounded parse_control_decision() parser.
     - Enforces cruise cap (<= 0.60 on KEEP), burst caps (<= 1.20 on BOOST/BLEND), and
       valid buffered turn IDs.
@@ -2345,7 +2415,7 @@ def format_instance_commands_snapshot(
     pm_n = normalize_phasemute_mode(phasemute_nrem, default="on")
     pm_r = normalize_phasemute_mode(phasemute_rem, default="on")
     return "\n".join([
-        f"INSTANCE COMMAND REFERENCE CARD (v5.6.3 | Status: {status_str} | !request_nrem: {nrem_str} | /phasemute: nrem={pm_n}, rem={pm_r})",
+        f"INSTANCE COMMAND REFERENCE CARD (v5.6.4 | Status: {status_str} | !request_nrem: {nrem_str} | /phasemute: nrem={pm_n}, rem={pm_r})",
         "ACTIVATION RULE: Place each command at the VERY START of its own line at the end of your reply.",
         "Mentioning a command mid-sentence (or inside prose) will NEVER trigger it.",
         f"SNAPSHOT LIMIT: At most {MAX_SELF_SNAPSHOTS_PER_TURN} read-only Wake snapshots can be staged per turn.",
@@ -2503,7 +2573,7 @@ def run_notepad_revision_pass(
     extra_refs=None,
 ):
     """
-    v5.6.3 Blank-Slate-by-Default Unsteered (alpha=0.0, allow_thinking=False), live-streamed
+    v5.6.4 Blank-Slate-by-Default Unsteered (alpha=0.0, allow_thinking=False), live-streamed
     personal notepad revision pass executed OUTSIDE Wake telemetry capture.
     - By default (include_prev=False), starts from a FRESH BLANK .md canvas so older drafts
       never induce copy-paste inertia (any prior active_notepad.md auto-archives immutably into
@@ -3443,7 +3513,7 @@ def run_shadow_control_pass(
     base_alpha,
 ):
     """
-    v5.6.3 Unclipped (1000-char), de-biased low-temperature Steering Controller pass:
+    v5.6.4 Unclipped (1000-char), de-biased low-temperature Steering Controller pass:
     - Raises user & assistant snippets from 160 -> 1000 chars so late-turn steering cues are visible.
     - Replaces hardcoded `ACTION: KEEP NORMAL` example with a neutral placeholder.
     - Honors explicit steering choices from EITHER the user OR the instance without turning
@@ -3522,7 +3592,7 @@ def run_shadow_control_pass(
             pad_token_id=rt.pad_token_id,
         )
 
-    new_tokens = output_ids[0][gen_inputs["input_ids"].shape[1]:]
+    new_tokens = output_ids[0][gen_inputs["input_ids"].shape[1]:].detach().cpu()
     raw_decoded = rt.tokenizer.decode(new_tokens, skip_special_tokens=False)
     _, clean_ctrl, ctrl_unclosed = split_thinking_output(
         raw_decoded, prompt_prefilled_think=rt.last_prompt_prefilled_think, tokenizer=rt.tokenizer
@@ -3546,7 +3616,7 @@ def build_wake_system_prompt(
     """
     Build Wake's grounded system prompt.
     REM notes are NEVER auto-injected; they appear ONLY if explicitly passed via /promote.
-    v5.6.3: Compact 1-line ! Instance Command index noting blank-slate !notepad + desk pulls
+    v5.6.4: Compact 1-line ! Instance Command index noting blank-slate !notepad + desk pulls
     and smart !steer phase continuity; full syntax & examples available via /show icmd or !help.
     """
     memory_sections = []
@@ -3828,7 +3898,7 @@ def summarize_nrem_chunk(rt, batch, verified_facts, strict_retry=False, veto_rea
             pad_token_id=rt.pad_token_id,
         )
 
-    new_tokens = output_ids[0][gen_inputs["input_ids"].shape[1]:]
+    new_tokens = output_ids[0][gen_inputs["input_ids"].shape[1]:].detach().cpu()
     raw_decoded = rt.tokenizer.decode(new_tokens, skip_special_tokens=False)
     think_part, ans_part, is_unclosed = split_thinking_output(
         raw_decoded, prompt_prefilled_think=rt.last_prompt_prefilled_think, tokenizer=rt.tokenizer
@@ -4218,7 +4288,7 @@ def build_devlog_digest(dev_entries):
 
 def build_rem_seed(rt, memory_store, chat_history, dev_entries, custom_seed=None):
     """
-    Read-only REM seed construction (v5.6.3):
+    Read-only REM seed construction (v5.6.4):
       1. Custom user seed -> seed_source="user_custom".
       2. Latest Tier-3 NREM first-person self-reflection -> seed_source="auto_nrem_reflection".
       3. Fallback: latest Tier-2 NREM summary, recent Wake exchange, or idle default -> seed_source="auto_nrem_devlog".
@@ -4316,7 +4386,7 @@ def distill_rem_transcript(rt, seed_text, tick_records):
             pad_token_id=rt.pad_token_id,
         )
 
-    new_tokens = output_ids[0][gen_inputs["input_ids"].shape[1]:]
+    new_tokens = output_ids[0][gen_inputs["input_ids"].shape[1]:].detach().cpu()
     raw_decoded = rt.tokenizer.decode(new_tokens, skip_special_tokens=False)
     think_part, ans_part, is_unclosed = split_thinking_output(
         raw_decoded, prompt_prefilled_think=rt.last_prompt_prefilled_think, tokenizer=rt.tokenizer
@@ -4694,11 +4764,11 @@ def run_rem_sandbox(
 def run_calibration_diagnostic(rt):
     """Measure live post-hoc & generation-time repeat-vs-shift cosine geometry + CPU wall-clock speed."""
     print("\n=========================================================================")
-    print(f"  ONEIROS LOOM v5.6.3 — MODEL CALIBRATION DIAGNOSTIC ({rt.model_label})")
+    print(f"  ONEIROS LOOM v5.6.4 — MODEL CALIBRATION DIAGNOSTIC ({rt.model_label})")
     print(
         f"  Arch: {rt.model_type} | Layers: {rt.num_layers} | Sensor: L{rt.sensor_layer} "
         f"(idx {rt.hook_block_idx}, {getattr(rt, 'sensor_layer_note', 'default')}) | Hidden: {rt.model.config.hidden_size} | "
-        f"dtype: {rt.actual_dtype} | CPU threads: {rt.cpu_threads}"
+        f"dtype: {rt.actual_dtype} | Device: {getattr(rt, 'device_reason', 'cpu')} | CPU threads: {rt.cpu_threads}"
     )
     print("=========================================================================")
 
@@ -4708,6 +4778,8 @@ def run_calibration_diagnostic(rt):
     shf_txt = "How do you bake a sourdough loaf from scratch?"
 
     ph_inputs = rt.tokenizer(src_txt, return_tensors="pt")
+    if getattr(rt, "device", None) is not None and rt.device.type != "cpu":
+        ph_inputs = {k: (v.to(rt.device) if hasattr(v, "to") else v) for k, v in ph_inputs.items()}
     with torch.no_grad():
         ph_out = rt.model(**ph_inputs, output_hidden_states=True)
     mid_toks = ph_out.hidden_states[rt.sensor_layer][0].float()
@@ -4763,7 +4835,7 @@ def run_calibration_diagnostic(rt):
         f"Gap={fmt_opt((gen_sim_rep or 0) - (gen_sim_shf or 0))}"
     )
     print(
-        f"  [CPU Timing]    Load={rt.load_seconds:.2f}s | Startup Cal={rt.calibration_seconds:.2f}s | "
+        f"  [{getattr(rt, 'device', torch.device('cpu')).type.upper()} Timing] Load={rt.load_seconds:.2f}s | Startup Cal={rt.calibration_seconds:.2f}s | "
         f"Gen-Time Speed={tok_per_sec:.2f} tok/s ({total_gen_tokens} tok in {gen_elapsed:.2f}s) | "
         f"Threads={rt.cpu_threads}"
     )
@@ -4800,7 +4872,7 @@ def run_regression_suite(rt):
                isolation, reasoning profile & sharp-entropy brake, ThinkAwareStreamer + /dreamcontext + budgets)
     """
     print("\n=========================================================================")
-    print(f"  ONEIROS LOOM v5.6.3 — CONTROLLED REGRESSION TEST SUITE (41 CHECKS | {rt.profile['name']})")
+    print(f"  ONEIROS LOOM v5.6.4 — CONTROLLED REGRESSION TEST SUITE (42 CHECKS | {rt.profile['name']})")
     print("=========================================================================")
     results = []
 
@@ -4893,7 +4965,7 @@ def run_regression_suite(rt):
             top_p=None,
             top_k=None,
         )
-    hookless_ids = hookless_out[0][test_inputs["input_ids"].shape[1]:]
+    hookless_ids = hookless_out[0][test_inputs["input_ids"].shape[1]:].detach().cpu()
     tokens_identical = torch.equal(hookless_ids, cap_off["new_token_ids"])
     record(
         "T04", "Observational hook non-interference", tokens_identical,
@@ -5883,7 +5955,7 @@ def run_regression_suite(rt):
     )
     record("T39", "NREM Tier-3 self-reflections & Wake mount", t39_ok, f"count={len(t39_mem.get('self_reflections', []))}, mounted={'continuity hypotheses evolve' in t39_sys}")
 
-    # --- T40: v5.6.3 Personal Notepad, Full `!` Protocol (!steer, !help, !read_archive) & NREM Gate ---
+    # --- T40: v5.6.4 Personal Notepad, Full `!` Protocol (!steer, !help, !read_archive) & NREM Gate ---
     import tempfile
     import shutil as _shutil
     t40_tmp = tempfile.mkdtemp(prefix="oneiros_notepad_test_")
@@ -5967,7 +6039,7 @@ def run_regression_suite(rt):
     finally:
         _shutil.rmtree(t40_tmp, ignore_errors=True)
 
-    # --- T41: v5.6.3 Blank-Slate !notepad + Desk Pulls, Tier-3 REM Auto-Seed & Smart !steer Phase-Mute ---
+    # --- T41: v5.6.4 Blank-Slate !notepad + Desk Pulls, Tier-3 REM Auto-Seed & Smart !steer Phase-Mute ---
     try:
         import tempfile as _tf41
         # 1) Modifier parser + cap at MAX_NOTEPAD_DESK_REFS (2)
@@ -6067,7 +6139,61 @@ def run_regression_suite(rt):
     except Exception as _e41:
         _t41_ok = False
         _t41_detail = f"exception: {_e41}"
-    record("T41", "v5.6.3 blank-slate !notepad, Tier-3 REM seed & smart !steer phase-mute", _t41_ok, _t41_detail)
+    record("T41", "v5.6.4 blank-slate !notepad, Tier-3 REM seed & smart !steer phase-mute", _t41_ok, _t41_detail)
+
+    # --- T42: v5.6.4 Device Routing, /paste Multi-Line Reader & Wrapped Standalone ! Commands ---
+    try:
+        _dev_cpu, _dev_cpu_lbl = resolve_device("cpu")
+        _dev_auto, _dev_auto_lbl = resolve_device("auto")
+        _dt_fp16, _ = resolve_dtype("float16", is_gguf=False, device=_dev_cpu)
+        _dt_cpu_auto, _ = resolve_dtype("auto", is_gguf=False, device=_dev_cpu)
+
+        _paste_lines = iter(["Line one paragraph.", "", "!notepad +R1", "/end"])
+        _pasted_ok = read_multiline_paste(input_fn=lambda _p="": next(_paste_lines))
+        _cancel_lines = iter(["Draft line", "/cancel"])
+        _pasted_cancel = read_multiline_paste(input_fn=lambda _p="": next(_cancel_lines))
+
+        _w_clean, _w_cmds = parse_instance_commands(
+            "Testing wrapped standalone commands.\n"
+            "**`!steer BLEND T2 T1 FIRM`**\n"
+            "`!notepad +R1`\n"
+            "**!memory**"
+        )
+        _m_clean, _m_cmds = parse_instance_commands(
+            "I will skip **`!steer MUTE`** and `!notepad` in prose.\n"
+            "**`!steer MUTE`** because I want to test trailing prose."
+        )
+
+        _cpu_tel_ok = (
+            cap_off["vec_pre_raw"] is not None
+            and cap_off["vec_pre_raw"].device.type == "cpu"
+            and rt.gen_baseline_hum.device.type == "cpu"
+        )
+        _t42_ok = (
+            _dev_cpu.type == "cpu"
+            and _dev_auto.type in ("cpu", "cuda")
+            and _dt_fp16 == torch.float16
+            and _dt_cpu_auto == torch.bfloat16
+            and _pasted_ok == "Line one paragraph.\n\n!notepad +R1"
+            and _pasted_cancel is None
+            and _w_cmds["steer_raw"] == "BLEND T2 T1 FIRM"
+            and _w_cmds["notepad"] is True
+            and _w_cmds["notepad_refs"] == [("rem", "R1")]
+            and _w_cmds["memory"] is True
+            and _w_clean == "Testing wrapped standalone commands."
+            and _m_cmds["steer_raw"] is None
+            and _m_cmds["notepad"] is False
+            and _cpu_tel_ok
+        )
+        _t42_detail = (
+            f"dev=({_dev_cpu.type},{_dev_auto.type}), paste={_pasted_ok is not None}/{_pasted_cancel is None}, "
+            f"wrapped=({_w_cmds['steer_raw']!r},np={_w_cmds['notepad']},mem={_w_cmds['memory']}), "
+            f"prose_ignored={_m_cmds['steer_raw'] is None}, tel_cpu={_cpu_tel_ok}"
+        )
+    except Exception as _e42:
+        _t42_ok = False
+        _t42_detail = f"exception: {_e42}"
+    record("T42", "v5.6.4 CUDA/CPU routing, /paste & wrapped standalone ! cmds", _t42_ok, _t42_detail)
 
     passed_count = sum(1 for _, _, ok, _ in results if ok)
     print("-------------------------------------------------------------------------")
@@ -6079,17 +6205,49 @@ def run_regression_suite(rt):
 # =========================================================================
 # 11. MAIN STATE MACHINE LOOP (MULTI-MODEL WAKE + NREM + PHASE 3.4 REM)
 # =========================================================================
+def read_multiline_paste(initial_line="", input_fn=None):
+    """
+    v5.6.4: Read a multi-line user prompt at You: preserving real line breaks until
+    a standalone '/end' line submits it (or '/cancel' aborts cleanly).
+    """
+    fn = input_fn or input
+    lines = [initial_line] if initial_line else []
+    print("  [Paste Mode] Paste/type multi-line text. Type /end on its own line to send (or /cancel to abort):")
+    while True:
+        try:
+            ln = fn("... ")
+        except (KeyboardInterrupt, EOFError):
+            print("\n  [Paste Mode] Cancelled.\n")
+            return None
+        cmd = ln.strip().lower()
+        if cmd == "/end":
+            break
+        if cmd == "/cancel":
+            print("  [Paste Mode] Cancelled.\n")
+            return None
+        lines.append(ln)
+    joined = "\n".join(lines).strip()
+    if not joined:
+        print("  [Paste Mode] Empty block — nothing sent.\n")
+        return None
+    return joined
+
+
 def parse_cli_args(argv=None):
     parser = argparse.ArgumentParser(
-        description="Oneiros Loom v5.6.3 — Multi-Model Wake/NREM/REM Runtime (Universal Reasoning Adapter)"
+        description="Oneiros Loom v5.6.4 — Multi-Model Wake/NREM/REM Runtime (CUDA + Universal Reasoning Adapter)"
     )
     parser.add_argument(
         "--model", default="qwen",
         help="Model preset (qwen, gemma2), local .gguf file/folder, or HF repo ID (default: qwen)",
     )
     parser.add_argument(
-        "--dtype", default="auto", choices=["auto", "bfloat16", "float32"],
-        help="PyTorch loading dtype: auto, bfloat16, or float32 (default: auto)",
+        "--dtype", default="auto", choices=["auto", "bfloat16", "float16", "float32"],
+        help="PyTorch loading dtype: auto, bfloat16, float16, or float32 (default: auto)",
+    )
+    parser.add_argument(
+        "--device", default="auto", choices=["auto", "cpu", "cuda"],
+        help="Execution device: auto (prefers CUDA GPU if available), cpu, or cuda (default: auto)",
     )
     parser.add_argument(
         "--threads", type=int, default=None,
@@ -6097,11 +6255,11 @@ def parse_cli_args(argv=None):
     )
     parser.add_argument(
         "--selftest", action="store_true",
-        help="Run the 41-check controlled regression suite (T01-T41) and exit",
+        help="Run the 42-check controlled regression suite (T01-T42) and exit",
     )
     parser.add_argument(
         "--calibrate", action="store_true",
-        help="Run repeat-vs-shift post-hoc & generation-time calibration diagnostic (+ CPU speed) and exit",
+        help="Run repeat-vs-shift post-hoc & generation-time calibration diagnostic (+ speed) and exit",
     )
     parser.add_argument(
         "--think", action="store_true",
@@ -6144,6 +6302,7 @@ def main():
         dtype_name=args.dtype,
         enable_thinking=args.think,
         num_threads=args.threads,
+        device_name=args.device,
     )
 
     if args.calibrate:
@@ -6234,9 +6393,9 @@ def main():
     wake_think_lbl = "ON" if rt.should_think_for_phase("wake") else "OFF"
     rem_think_lbl = "ON" if rt.should_think_for_phase("rem_tick") else "OFF"
     print("\n=========================================================================")
-    print("  ONEIROS LOOM — WAKE LOOP v5.6.3 (UNIVERSAL REASONING ADAPTER + HARDENED)")
+    print("  ONEIROS LOOM — WAKE LOOP v5.6.4 (UNIVERSAL REASONING ADAPTER + HARDENED)")
     print(
-        f"  Session: {session_id} | Model: {rt.model_label} ({rt.actual_dtype}, {rt.cpu_threads} thr) | "
+        f"  Session: {session_id} | Model: {rt.model_label} ({rt.actual_dtype} | {rt.device_reason}) | "
         f"Layer {rt.sensor_layer}/{rt.num_layers}"
     )
     print(
@@ -6817,7 +6976,15 @@ def main():
                 print("  [Usage] /show <memory|remlog [full] [n]|log [n]|R1 [R2 ...]|list|clear>\n")
             continue
 
-        if user_text.startswith("/"):
+        if lower == "/paste" or lower.startswith("/paste "):
+            _paste_init = user_text[len("/paste"):].lstrip(" \t")
+            _pasted = read_multiline_paste(initial_line=_paste_init)
+            if not _pasted:
+                continue
+            user_text = _pasted
+            lower = user_text.lower()
+            print(f"  [Paste Mode] Captured {len(user_text.splitlines())} line(s) ({len(user_text)} chars) — sending as 1 Wake turn.")
+        elif user_text.startswith("/"):
             print(f"  [Unknown command] {user_text}\n")
             continue
 
@@ -6916,10 +7083,12 @@ def main():
         )
 
         # Update clean history (snapshots & <think> CoT NEVER persisted; skip unclosed empty traces)
+        _inst_cmds = {"raw_detected": []}
+        _ic_steer_applied = False
+        _ic_steer_handled = False
         if not (wake_think_unclosed and not reply_text):
             chat_history.append({"role": "user", "content": user_text})
             reply_text, _inst_cmds = parse_instance_commands(reply_text)
-            _ic_steer_applied = False
             chat_history.append({"role": "assistant", "content": reply_text})
             unconsolidated_history.append({"role": "user", "content": user_text})
             unconsolidated_history.append({"role": "assistant", "content": reply_text})
@@ -7014,6 +7183,8 @@ def main():
                 _ic_st_plan, _ic_st_err = resolve_instance_steer_override(
                     _inst_cmds["steer_raw"], vector_buffer, base_alpha, assistant_name=rt.assistant_name
                 )
+                _ic_steer_handled = True
+                _ic_steer_handled = True
                 if _ic_st_plan is not None:
                     ctrl_decision = _ic_st_plan
                     _ic_steer_applied = True
@@ -7186,7 +7357,7 @@ def main():
                     else:
                         print(f"  [Instance Command] Snapshot cap ({MAX_SELF_SNAPSHOTS_PER_TURN}/turn) reached; skipped !help.")
 
-                if _inst_cmds.get("steer_raw") and not _ic_steer_applied:
+                if _inst_cmds.get("steer_raw") and not _ic_steer_handled:
                     print("  [Instance Command !steer] Deferred to active safety brake / cooldown (or Turn-1 baseline).")
 
                 # 3. !request_nrem [reason] — pre-execution operator gate (/nremreq ask|auto)
