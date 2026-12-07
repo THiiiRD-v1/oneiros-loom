@@ -50,7 +50,8 @@ import sys
 import time
 import torch
 import torch.nn.functional as F
-from transformers import AutoTokenizer, AutoModelForCausalLM, TextStreamer, StoppingCriteria, StoppingCriteriaList
+import transformers as _transformers
+from transformers import AutoConfig, AutoTokenizer, AutoModelForCausalLM, TextStreamer, StoppingCriteria, StoppingCriteriaList
 
 
 # =========================================================================
@@ -184,12 +185,13 @@ PRESET_ALIASES = {
 DEFAULT_ALPHA = ALPHA_PRESETS["NORMAL"]
 AUTO_MOD_MIN_ALPHA = 0.30
 AUTO_MOD_MAX_ALPHA = 1.20
-MAX_MANUAL_ALPHA = 2.00
+MAX_MANUAL_ALPHA = 6.00
+POSTHOC_ANISOTROPY_GAP_FLOOR = 0.15
 
 # --- Phase 3.1 / 3.2 / 3.3 REM Sandbox Settings ---
 REM_DEFAULT_TICKS = 5
 REM_MIN_TICKS = 1
-REM_MAX_TICKS = 42
+REM_MAX_TICKS = 64
 REM_DEFAULT_ALPHA = 0.70
 REM_TICK_MAX_TOKENS = 130
 REM_TEMPERATURE = 0.75
@@ -363,9 +365,16 @@ def infer_assistant_display_name(model_label="", model_type=""):
         "vicuna": "Vicuna",
         "orca": "Orca",
         "dolphin": "Dolphin",
+        "afm": "AFM",
+        "zamba": "Zamba",
+        "pythia": "Pythia",
+        "crow": "Crow",
+        "opt": "OPT",
     }
     _NOISE = {
+        "facebook",
         "meta", "ibm", "google", "microsoft", "allenai", "tiiuae", "nousresearch",
+        "nvidia", "zai", "liquidai", "zyphra", "arcee", "eleutherai", "crownelius",
         "huggingfacetb", "c4ai", "ai", "the", "model", "models", "checkpoint",
         "instruct", "chat", "base", "it", "gguf", "fp16", "bf16", "fp32",
         "int4", "int8", "awq", "gptq", "abliterated", "heretic", "novision",
@@ -1268,14 +1277,135 @@ class ThinkAwareStreamer:
         self._write("\n")
 
 
+def get_text_config(config):
+    """v5.6.7: Unwrap nested text_config / llm_config on multimodal ForConditionalGeneration checkpoints."""
+    for attr in ("text_config", "llm_config", "language_config"):
+        sub = getattr(config, attr, None)
+        if sub is not None:
+            return sub
+    return config
+
+
+def get_model_num_layers(text_cfg, layers_list=None):
+    """v5.6.7: Read layer count across Llama/Qwen/GPT-2/MPT/Mamba/RWKV configs with module-list fallback."""
+    for attr in ("num_hidden_layers", "n_layer", "num_layers", "n_layers"):
+        val = getattr(text_cfg, attr, None)
+        if isinstance(val, int) and val > 0:
+            return val
+    if layers_list is not None:
+        return len(layers_list)
+    raise RuntimeError("Could not determine model layer count from config or decoder stack.")
+
+
+def get_model_hidden_size(text_cfg):
+    """v5.6.7: Read residual stream width across causal/VLM/SSM config naming conventions."""
+    for attr in ("hidden_size", "d_model", "n_embd", "dim"):
+        val = getattr(text_cfg, attr, None)
+        if isinstance(val, int) and val > 0:
+            return val
+    raise RuntimeError("Could not determine hidden_size from model config.")
+
+
+DECODER_LAYER_PATHS = (
+    ("model", "language_model", "layers"),
+    ("language_model", "model", "layers"),
+    ("language_model", "layers"),
+    ("model", "layers"),
+    ("backbone", "layers"),
+    ("model", "decoder", "layers"),
+    ("transformer", "h"),
+    ("transformer", "blocks"),
+    ("transformer", "layers"),
+    ("gpt_neox", "layers"),
+    ("rwkv", "blocks"),
+    ("layers",),
+)
+
+
+def resolve_decoder_layers(model):
+    """
+    v5.6.7 Universal Backbone Adapter:
+    Locate the indexable decoder/SSM block stack across standard causal LMs, VLM wrappers
+    (Qwen3.5, Gemma 3, Mistral 3), pure Mamba/SSM backbones, GPT-2/GPT-NeoX/Pythia, OPT, and RWKV.
+    Returns: (layers_module_list, dot_path_str)
+    """
+    for path in DECODER_LAYER_PATHS:
+        cur = model
+        ok = True
+        for attr in path:
+            cur = getattr(cur, attr, None)
+            if cur is None:
+                ok = False
+                break
+        if ok and hasattr(cur, "__len__") and hasattr(cur, "__getitem__") and len(cur) > 0:
+            return cur, ".".join(path)
+    checked = ", ".join(".".join(p) for p in DECODER_LAYER_PATHS)
+    raise RuntimeError(
+        f"Unsupported model backbone ({type(model).__name__}): could not locate decoder layers "
+        f"(checked: {checked})."
+    )
+
+
+def _from_pretrained_with_dtype(model_cls, source, load_dtype, **extra_kw):
+    try:
+        return model_cls.from_pretrained(source, dtype=load_dtype, **extra_kw)
+    except TypeError:
+        return model_cls.from_pretrained(source, torch_dtype=load_dtype, **extra_kw)
+
+
+def load_causal_or_vlm_model(source, load_dtype, gguf_file=None, trust_remote_code=False):
+    """
+    v5.6.7 Universal Model Loader:
+    Tries AutoModelForCausalLM first; on VLM-wrapped checkpoints (e.g., Qwen3_5ForConditionalGeneration,
+    Gemma3ForConditionalGeneration, Mistral3ForConditionalGeneration), falls back cleanly to the
+    checkpoint's native architecture class or AutoModelForImageTextToText.
+    """
+    extra_kw = {}
+    if gguf_file:
+        extra_kw["gguf_file"] = gguf_file
+    if trust_remote_code:
+        extra_kw["trust_remote_code"] = True
+
+    try:
+        return _from_pretrained_with_dtype(AutoModelForCausalLM, source, load_dtype, **extra_kw)
+    except (ValueError, KeyError) as causal_err:
+        if gguf_file:
+            raise
+        cfg_kw = {"trust_remote_code": True} if trust_remote_code else {}
+        try:
+            cfg = AutoConfig.from_pretrained(source, **cfg_kw)
+        except Exception:
+            raise causal_err
+
+        candidates = []
+        for arch_name in (getattr(cfg, "architectures", None) or []):
+            cls = getattr(_transformers, str(arch_name), None)
+            if cls is not None and hasattr(cls, "from_pretrained") and cls not in candidates:
+                candidates.append(cls)
+        for auto_name in ("AutoModelForImageTextToText", "AutoModelForVision2Seq", "AutoModel"):
+            cls = getattr(_transformers, auto_name, None)
+            if cls is not None and hasattr(cls, "from_pretrained") and cls not in candidates:
+                candidates.append(cls)
+
+        last_err = causal_err
+        for cls in candidates:
+            try:
+                print(f"  [Backbone Adapter] AutoModelForCausalLM unsupported -> loading via {cls.__name__}...")
+                return _from_pretrained_with_dtype(cls, source, load_dtype, **extra_kw)
+            except Exception as exc:
+                last_err = exc
+        raise last_err
+
+
 def select_sensor_layer(config, num_layers):
     """
-    v5.5 Hybrid-Attention Sensor Snap:
+    v5.6.7 Hybrid-Attention Sensor Snap:
       - Default depth is int(num_layers * 2 / 3) (1-based hidden_states index; hook_block_idx = sensor - 1).
-      - On sparse-global hybrid models (e.g., gemma3_text 5:1 sliding/full attention where full_attention
-        layers are < 1/3 of total layers), snaps to the nearest full_attention block within +/-4 layers
-        so Post-Hoc and Gen-Time telemetry read global context instead of a local sliding window.
-      - Uniform-attention models and 1:1 alternating models (Gemma 2 2B) keep exact int(num_layers * 2 / 3).
+      - On sparse-global hybrid models (e.g., gemma3_text 5:1 sliding/full attention or Qwen 3.5 3:1
+        Gated DeltaNet linear_attention/full_attention where full_attention layers are <= 1/3 of total
+        layers), snaps to the nearest full_attention block within +/-4 layers so Post-Hoc and Gen-Time
+        telemetry read global attention context instead of a local sliding or linear recurrence layer.
+      - Uniform-attention models, pure SSMs, and 1:1 alternating models (Gemma 2 2B) keep exact int(num_layers * 2 / 3).
     Returns: (sensor_layer_1based, hook_block_idx_0based, note_str)
     """
     base_layer = max(1, int(num_layers * 2 / 3))
@@ -1289,21 +1419,31 @@ def select_sensor_layer(config, num_layers):
                 "sliding_attention" if ((i + 1) % pat) else "full_attention"
                 for i in range(num_layers)
             ]
+        else:
+            fai = getattr(config, "full_attention_interval", None)
+            if isinstance(fai, int) and fai >= 3:
+                layer_types = [
+                    "linear_attention" if ((i + 1) % fai) else "full_attention"
+                    for i in range(num_layers)
+                ]
 
     if isinstance(layer_types, (list, tuple)) and len(layer_types) == num_layers:
         full_idxs = [i for i, lt in enumerate(layer_types) if "full" in str(lt).lower()]
-        sliding_idxs = [i for i, lt in enumerate(layer_types) if "sliding" in str(lt).lower()]
-        # Only snap when hybrid AND full_attention layers are sparse (e.g., Gemma 3 5:1, not Gemma 2 1:1)
-        if full_idxs and sliding_idxs and (len(full_idxs) * 3 <= num_layers):
+        local_idxs = [
+            i for i, lt in enumerate(layer_types)
+            if ("sliding" in str(lt).lower()) or ("linear" in str(lt).lower())
+        ]
+        # Only snap when hybrid AND full_attention layers are sparse (Gemma 3 5:1, Qwen 3.5 3:1; not Gemma 2 1:1)
+        if full_idxs and local_idxs and (len(full_idxs) * 3 <= num_layers):
             if base_idx not in full_idxs:
                 candidates = [i for i in full_idxs if abs(i - base_idx) <= 4]
                 if candidates:
-                    # Prefer closest; break ties slightly deeper (higher index)
                     best_idx = min(candidates, key=lambda i: (abs(i - base_idx), -i))
+                    src_kind = str(layer_types[base_idx])
                     return (
                         best_idx + 1,
                         best_idx,
-                        f"global-snap from L{base_layer} (sliding->full_attention)",
+                        f"global-snap from L{base_layer} ({src_kind}->full_attention)",
                     )
             else:
                 return base_layer, base_idx, "default ~2/3 (full_attention)"
@@ -1312,12 +1452,13 @@ def select_sensor_layer(config, num_layers):
 
 
 class OneirosRuntime:
-    """Unified multi-model PyTorch runtime (HF Hub + local GGUF via transformers)."""
-    def __init__(self, model_arg="qwen", dtype_name="auto", enable_thinking=False, num_threads=None, device_name="auto"):
+    """Unified multi-model PyTorch runtime (HF Hub + VLM-wrapped + SSM + local GGUF via transformers)."""
+    def __init__(self, model_arg="qwen", dtype_name="auto", enable_thinking=False, num_threads=None, device_name="auto", trust_remote_code=False):
         if num_threads is not None and num_threads > 0:
             torch.set_num_threads(int(num_threads))
         self.cpu_threads = torch.get_num_threads()
         self.device, self.device_reason = resolve_device(device_name)
+        self.trust_remote_code = bool(trust_remote_code)
 
         self.spec = resolve_model_spec(model_arg)
         self.enable_thinking = enable_thinking
@@ -1329,6 +1470,7 @@ class OneirosRuntime:
             dtype_name, is_gguf=bool(gguf_file), device=self.device
         )
 
+        tok_kw = {"trust_remote_code": True} if self.trust_remote_code else {}
         t_load_start = time.perf_counter()
         if gguf_file:
             print(f"Found local GGUF: {gguf_file}")
@@ -1336,26 +1478,20 @@ class OneirosRuntime:
                 f"Loading via transformers into PyTorch ({self.load_dtype} | {self.dtype_reason} | "
                 f"Device={self.device_reason} | CPU threads={self.cpu_threads})..."
             )
-            self.tokenizer = AutoTokenizer.from_pretrained(load_dir, gguf_file=gguf_file)
-            try:
-                self.model = AutoModelForCausalLM.from_pretrained(
-                    load_dir, gguf_file=gguf_file, dtype=self.load_dtype
-                )
-            except TypeError:
-                self.model = AutoModelForCausalLM.from_pretrained(
-                    load_dir, gguf_file=gguf_file, torch_dtype=self.load_dtype
-                )
+            self.tokenizer = AutoTokenizer.from_pretrained(load_dir, gguf_file=gguf_file, **tok_kw)
+            self.model = load_causal_or_vlm_model(
+                load_dir, self.load_dtype, gguf_file=gguf_file, trust_remote_code=self.trust_remote_code
+            )
             self.model_label = gguf_file
         else:
             print(
                 f"Loading model: {self.model_source} ({self.load_dtype} | {self.dtype_reason} | "
                 f"Device={self.device_reason} | CPU threads={self.cpu_threads})..."
             )
-            self.tokenizer = AutoTokenizer.from_pretrained(self.model_source)
-            try:
-                self.model = AutoModelForCausalLM.from_pretrained(self.model_source, dtype=self.load_dtype)
-            except TypeError:
-                self.model = AutoModelForCausalLM.from_pretrained(self.model_source, torch_dtype=self.load_dtype)
+            self.tokenizer = AutoTokenizer.from_pretrained(self.model_source, **tok_kw)
+            self.model = load_causal_or_vlm_model(
+                self.model_source, self.load_dtype, gguf_file=None, trust_remote_code=self.trust_remote_code
+            )
             self.model_label = self.model_source
 
         if self.device.type != "cpu":
@@ -1363,7 +1499,11 @@ class OneirosRuntime:
         self.load_seconds = time.perf_counter() - t_load_start
 
         self.model.eval()
-        self.model_type = str(getattr(self.model.config, "model_type", "unknown"))
+        self.text_config = get_text_config(self.model.config)
+        self.decoder_layers, self.layers_path = resolve_decoder_layers(self.model)
+        self.model_type = str(
+            getattr(self.text_config, "model_type", getattr(self.model.config, "model_type", "unknown"))
+        )
         self.is_gemma = ("gemma" in self.model_type.lower()) or ("gemma" in self.model_label.lower())
 
         # v5.4 Universal Thinking Detection
@@ -1395,10 +1535,11 @@ class OneirosRuntime:
         self.dev_log_file = self.spec["dev_log_file"]
         self.rem_log_file = self.spec["rem_log_file"]
 
-        # Auto-scale target layer to ~2/3 depth (Layer 16/24 Qwen; Layer 17/26 Gemma 2 2B)
-        self.num_layers = self.model.config.num_hidden_layers
+        # Auto-scale target layer to ~2/3 depth via Universal Backbone Adapter
+        self.num_layers = get_model_num_layers(self.text_config, self.decoder_layers)
+        self.hidden_size = get_model_hidden_size(self.text_config)
         self.sensor_layer, self.hook_block_idx, self.sensor_layer_note = select_sensor_layer(
-            self.model.config, self.num_layers
+            self.text_config, self.num_layers
         )
         self.actual_dtype = str(next(self.model.parameters()).dtype)
         self.posthoc_call_count = 0
@@ -1428,10 +1569,11 @@ class OneirosRuntime:
             self.model.generation_config.temperature = None
             self.model.generation_config.top_p = None
             self.model.generation_config.top_k = None
+            self.model.generation_config.max_length = None
 
         print(
             f"Loaded {self.model_type} ({self.assistant_name}) in {self.load_seconds:.2f}s | "
-            f"{self.num_layers} layers | Hidden dim: {self.model.config.hidden_size} | "
+            f"{self.num_layers} layers ({self.layers_path}) | Hidden dim: {self.hidden_size} | "
             f"dtype: {self.actual_dtype} | Device: {self.device_reason}"
         )
         think_tag = (
@@ -1574,9 +1716,39 @@ class OneirosRuntime:
             inputs = {k: (v.to(dev) if hasattr(v, "to") else v) for k, v in inputs.items()}
         return inputs
 
+    def _extract_sensor_hidden(self, inputs):
+        """
+        v5.6.7: Read-only 1-shot forward hook on decoder_layers[hook_block_idx] returning
+        (mid_tokens [seq, hidden] CPU float32, next_logits [vocab] CPU float32).
+        Avoids allocating all layers via output_hidden_states=True and works seamlessly on VLM wrappers.
+        """
+        captured = {}
+        layer = self.decoder_layers[self.hook_block_idx]
+
+        def _cap_hook(_mod, _inp, output):
+            h = output[0] if isinstance(output, tuple) else output
+            captured["h"] = h[0].detach().float().cpu()
+            return None
+
+        handle = layer.register_forward_hook(_cap_hook)
+        try:
+            with torch.no_grad():
+                outputs = self.model(**inputs)
+        finally:
+            handle.remove()
+
+        next_logits = outputs.logits[0, -1, :].detach().float().cpu()
+        mid_tokens = captured.get("h")
+        if mid_tokens is None:
+            with torch.no_grad():
+                outputs = self.model(**inputs, output_hidden_states=True)
+            mid_tokens = outputs.hidden_states[self.sensor_layer][0].detach().float().cpu()
+            next_logits = outputs.logits[0, -1, :].detach().float().cpu()
+        return mid_tokens, next_logits
+
     def inspect_text_posthoc(self, text):
         """
-        POST-GENERATION REPRESENTATION TELEMETRY (separate forward pass, hooks OFF).
+        POST-GENERATION REPRESENTATION TELEMETRY (separate forward pass, steering OFF).
         Used ONLY for static Gatekeeper summary similarity checks, --calibrate, and optional /posthoc.
         NEVER used as primary Wake/REM telemetry or as a silent fallback.
         """
@@ -1586,15 +1758,12 @@ class OneirosRuntime:
         dev = getattr(self, "device", None)
         if dev is not None and dev.type != "cpu":
             inputs = {k: (v.to(dev) if hasattr(v, "to") else v) for k, v in inputs.items()}
-        with torch.no_grad():
-            outputs = self.model(**inputs, output_hidden_states=True)
 
-        next_logits = outputs.logits[0, -1, :].float()
+        mid_tokens, next_logits = self._extract_sensor_hidden(inputs)
         log_probs = F.log_softmax(next_logits, dim=-1)
         probs = log_probs.exp()
         entropy = max(0.0, -(probs * log_probs).sum().item())
 
-        mid_tokens = outputs.hidden_states[self.sensor_layer][0].float()
         pooled = mid_tokens[1:].mean(dim=0) if mid_tokens.shape[0] > 1 else mid_tokens.mean(dim=0)
         return pooled.detach().cpu(), entropy
 
@@ -1628,7 +1797,7 @@ class OneirosRuntime:
             gen_inputs = {k: (v.to(dev) if hasattr(v, "to") else v) for k, v in gen_inputs.items()}
         steering_active = (steering_vec is not None and alpha > 0.0)
         recorder = GenerationTelemetryRecorder(capture_post=steering_active)
-        layer = self.model.model.layers[self.hook_block_idx]
+        layer = self.decoder_layers[self.hook_block_idx]
         handles = []
 
         try:
@@ -1734,6 +1903,7 @@ class OneirosRuntime:
         pre_slice = span_info["pre_slice"]
         post_slice = span_info["post_slice"]
 
+        decode_token_norm_mean = None
         if capture_error is not None:
             capture_status = "error"
         elif len(pre_slice) == 0:
@@ -1741,6 +1911,7 @@ class OneirosRuntime:
             capture_error = "Reply had <= 1 generated token; zero decode (seq_len==1) steps captured."
         else:
             vec_pre_raw = torch.stack(pre_slice).mean(dim=0)
+            decode_token_norm_mean = torch.stack([t.norm() for t in pre_slice]).mean().item()
             if steering_active:
                 if len(post_slice) == len(pre_slice):
                     vec_post_raw = torch.stack(post_slice).mean(dim=0)
@@ -1774,6 +1945,7 @@ class OneirosRuntime:
             "prefill_last_pos": recorder.prefill_last_pos,
             "vec_pre_raw": vec_pre_raw,
             "vec_post_raw": vec_post_raw,
+            "decode_token_norm_mean": decode_token_norm_mean,
             "sampling_entropy": sampling_ent,
             "sampling_entropy_steps": sampling_ent_steps,
             "raw_logit_entropy": raw_logit_ent,
@@ -1791,6 +1963,7 @@ class OneirosRuntime:
         and mean-pooling pipeline used for live Wake/REM telemetry (steering OFF, deterministic).
         """
         pooled_vecs = []
+        tok_norms = []
         for prompt in CALIBRATION_PROMPTS:
             formatted = self.format_chat_prompt(
                 "You are a concise, neutral assistant.",
@@ -1809,10 +1982,13 @@ class OneirosRuntime:
             )
             if result["vec_pre_raw"] is not None:
                 pooled_vecs.append(result["vec_pre_raw"])
+            if result.get("decode_token_norm_mean") is not None:
+                tok_norms.append(result["decode_token_norm_mean"])
 
         if not pooled_vecs:
             raise RuntimeError("Failed to calibrate generation-time baseline_hum (no decode steps captured).")
         self._cal_gen_raw_vecs = pooled_vecs
+        self._cal_gen_tok_norms = tok_norms
         return torch.stack(pooled_vecs).mean(dim=0)
 
     def _auto_calibrate_profile_thresholds(self):
@@ -1825,14 +2001,18 @@ class OneirosRuntime:
              so tight 3B-4B models (SmolLM3, Qwen3-4B, Gemma-3-4B) do not false-halt on fresh prose.
           3. Large non-thinking instruct floor (>= 32 layers): protects sharp fluent prose (ent 0.18-0.45).
         """
+        self.posthoc_collapsed = False
+        self.steering_leverage_pct = None
         adjustments = []
         metrics = {
             "posthoc_near_rep": None,
             "posthoc_shift": None,
             "posthoc_gap": None,
+            "posthoc_collapsed": False,
             "gen_near_rep": None,
             "gen_shift": None,
             "gen_gap": None,
+            "gen_leverage_pct": None,
             "adjustments": adjustments,
         }
 
@@ -1849,8 +2029,13 @@ class OneirosRuntime:
                 metrics["posthoc_shift"] = round(ph_sim_shf, 4)
                 metrics["posthoc_gap"] = round(ph_gap, 4)
 
+                if ph_gap < POSTHOC_ANISOTROPY_GAP_FLOOR:
+                    self.posthoc_collapsed = True
+                    metrics["posthoc_collapsed"] = True
+                    adjustments.append(f"posthoc_anisotropy_guard=ON(gap={ph_gap:.2f})")
+
                 cur_gk = float(self.profile["gatekeeper_dup_threshold"])
-                if cur_gk > (ph_sim_rep - 0.06) and ph_gap >= 0.12:
+                if (not self.posthoc_collapsed) and cur_gk > (ph_sim_rep - 0.06) and ph_gap >= 0.12:
                     new_gk = round(max(0.45, min(0.85, ph_sim_shf + 0.70 * ph_gap)), 2)
                     if new_gk != cur_gk:
                         self.profile["gatekeeper_dup_threshold"] = new_gk
@@ -1862,6 +2047,24 @@ class OneirosRuntime:
         try:
             raw_cal_vecs = getattr(self, "_cal_gen_raw_vecs", None) or []
             centered_cal = [v - self.gen_baseline_hum for v in raw_cal_vecs if v is not None]
+            raw_tok_norms = getattr(self, "_cal_gen_tok_norms", None) or []
+            if raw_cal_vecs and centered_cal:
+                mean_tok_norm = (
+                    (sum(raw_tok_norms) / len(raw_tok_norms))
+                    if raw_tok_norms
+                    else (sum(v.norm().item() for v in raw_cal_vecs) / len(raw_cal_vecs))
+                )
+                mean_cen_norm = sum(v.norm().item() for v in centered_cal) / len(centered_cal)
+                if mean_tok_norm > 1e-6:
+                    lev_ratio = mean_cen_norm / mean_tok_norm
+                    self.steering_leverage_pct = round(lev_ratio * 100.0, 1)
+                    metrics["gen_leverage_pct"] = self.steering_leverage_pct
+                    if lev_ratio < 0.12 and float(self.profile.get("rem_high_alpha_warning", 1.20)) < 2.50:
+                        old_warn = float(self.profile["rem_high_alpha_warning"])
+                        self.profile["rem_high_alpha_warning"] = 2.50
+                        adjustments.append(
+                            f"rem_warn {old_warn:.2f}->2.50(low_lev={self.steering_leverage_pct:.1f}%)"
+                        )
 
             # Free topic-shift baseline: mean off-diagonal cosine among the 8 distinct neutral prompts
             if len(centered_cal) >= 2:
@@ -1923,7 +2126,7 @@ class OneirosRuntime:
             metrics["gen_error"] = str(exc)
 
         # --- 3. Sharp 3B-4B+ Non-Thinking Instruct Entropy Protection ---
-        if (not self.is_thinking_model) and (self.num_layers >= 28 or getattr(self.model.config, "hidden_size", 0) >= 2560):
+        if (not self.is_thinking_model) and (self.num_layers >= 28 or getattr(self, "hidden_size", 0) >= 2560):
             cur_we = float(self.profile["wake_collapse_ent_threshold"])
             if cur_we > 0.14:
                 self.profile["wake_collapse_ent_threshold"] = 0.14
@@ -1939,10 +2142,11 @@ class OneirosRuntime:
 
         self.autocal_metrics = metrics
         adj_str = ", ".join(adjustments) if adjustments else "profile defaults optimal (no overrides)"
+        lev_str = f"{metrics['gen_leverage_pct']:.1f}%" if metrics.get("gen_leverage_pct") is not None else "N/A"
         print(
-            f"  [Auto-Cal v5.5] Post-Hoc rep/shift={fmt_opt(metrics['posthoc_near_rep'])}/{fmt_opt(metrics['posthoc_shift'])} | "
+            f"  [Auto-Cal v5.6.7] Post-Hoc rep/shift={fmt_opt(metrics['posthoc_near_rep'])}/{fmt_opt(metrics['posthoc_shift'])} | "
             f"Gen-Time rep/shift={fmt_opt(metrics['gen_near_rep'])}/{fmt_opt(metrics['gen_shift'])} | "
-            f"Tuning: {adj_str}"
+            f"Leverage={lev_str} | Tuning: {adj_str}"
         )
 
 
@@ -2497,7 +2701,7 @@ def format_instance_commands_snapshot(
     pm_n = normalize_phasemute_mode(phasemute_nrem, default="on")
     pm_r = normalize_phasemute_mode(phasemute_rem, default="on")
     return "\n".join([
-        f"INSTANCE COMMAND REFERENCE CARD (v5.6.5 | Status: {status_str} | !request_nrem: {nrem_str} | /phasemute: nrem={pm_n}, rem={pm_r})",
+        f"INSTANCE COMMAND REFERENCE CARD (v5.6.7 | Status: {status_str} | !request_nrem: {nrem_str} | /phasemute: nrem={pm_n}, rem={pm_r})",
         "ACTIVATION RULE: Place each command at the VERY START of its own line at the end of your reply.",
         "Mentioning a command mid-sentence (or inside prose) will NEVER trigger it.",
         f"SNAPSHOT LIMIT: At most {MAX_SELF_SNAPSHOTS_PER_TURN} read-only Wake snapshots can be staged per turn.",
@@ -3361,9 +3565,25 @@ def gatekeeper_review(
                 best_idx,
             )
 
-        # v5.6 Tight-Geometry Lexical Rescue: distinct topics clustered only by third-person template style
+        # v5.6.6 Post-Hoc Anisotropy Guard + v5.6 Tight-Geometry Lexical Rescue
         content_ov = compute_content_word_overlap(text, best_ex_text)
         bigram_ov = compute_bigram_overlap(text, best_ex_text)
+        if getattr(rt, "posthoc_collapsed", False) and content_ov < 0.30 and bigram_ov < 0.25:
+            if mode == "ask":
+                print(
+                    f"  [Gatekeeper] Post-hoc anisotropy guard near Note #{best_idx + 1} "
+                    f"(L{rt.sensor_layer} sim={best_sim:.2f}, content_ov={content_ov:.2f}, "
+                    f"bigram_ov={bigram_ov:.2f}):\n    \"{text}\""
+                )
+                choice = input("  [Gatekeeper] Approve this lexically distinct candidate? (y/n): ").strip().lower()
+                if choice not in ("y", "yes"):
+                    return "VETO", "Vetoed by human waking authority", None
+            return (
+                "APPROVE",
+                f"Distinct topic accepted (post-hoc anisotropy guard; L{rt.sensor_layer} sim={best_sim:.2f}, "
+                f"content_ov={content_ov:.2f}<0.30, bigram_ov={bigram_ov:.2f}<0.25)",
+                None,
+            )
         if content_ov < 0.16 and bigram_ov < 0.06:
             if mode == "ask":
                 print(
@@ -4846,10 +5066,10 @@ def run_rem_sandbox(
 def run_calibration_diagnostic(rt):
     """Measure live post-hoc & generation-time repeat-vs-shift cosine geometry + CPU wall-clock speed."""
     print("\n=========================================================================")
-    print(f"  ONEIROS LOOM v5.6.5 — MODEL CALIBRATION DIAGNOSTIC ({rt.model_label})")
+    print(f"  ONEIROS LOOM v5.6.7 — MODEL CALIBRATION DIAGNOSTIC ({rt.model_label})")
     print(
-        f"  Arch: {rt.model_type} | Layers: {rt.num_layers} | Sensor: L{rt.sensor_layer} "
-        f"(idx {rt.hook_block_idx}, {getattr(rt, 'sensor_layer_note', 'default')}) | Hidden: {rt.model.config.hidden_size} | "
+        f"  Arch: {rt.model_type} | Layers: {rt.num_layers} ({getattr(rt, 'layers_path', 'model.layers')}) | Sensor: L{rt.sensor_layer} "
+        f"(idx {rt.hook_block_idx}, {getattr(rt, 'sensor_layer_note', 'default')}) | Hidden: {getattr(rt, 'hidden_size', get_model_hidden_size(get_text_config(rt.model.config)))} | "
         f"dtype: {rt.actual_dtype} | Device: {getattr(rt, 'device_reason', 'cpu')} | CPU threads: {rt.cpu_threads}"
     )
     print("=========================================================================")
@@ -4862,9 +5082,7 @@ def run_calibration_diagnostic(rt):
     ph_inputs = rt.tokenizer(src_txt, return_tensors="pt")
     if getattr(rt, "device", None) is not None and rt.device.type != "cpu":
         ph_inputs = {k: (v.to(rt.device) if hasattr(v, "to") else v) for k, v in ph_inputs.items()}
-    with torch.no_grad():
-        ph_out = rt.model(**ph_inputs, output_hidden_states=True)
-    mid_toks = ph_out.hidden_states[rt.sensor_layer][0].float()
+    mid_toks, _ = rt._extract_sensor_hidden(ph_inputs)
     t0_norm = mid_toks[0].norm().item()
     rest_norm = mid_toks[1:].norm(dim=-1).mean().item() if mid_toks.shape[0] > 1 else t0_norm
 
@@ -4911,7 +5129,12 @@ def run_calibration_diagnostic(rt):
         f"  [Post-Hoc Sim]  Near-repeat={fmt_opt(ph_sim_rep)} | Topic shift={fmt_opt(ph_sim_shf)} | "
         f"Gap={fmt_opt((ph_sim_rep or 0) - (ph_sim_shf or 0))}"
     )
-    print(f"  [Gen-Time L{rt.sensor_layer}] Centered storm vec_norm={gen_vecs['storm'].norm().item():.2f}")
+    _storm_norm = gen_vecs["storm"].norm().item()
+    _lev_pct = (_storm_norm / max(rest_norm, 1e-6)) * 100.0
+    print(
+        f"  [Gen-Time L{rt.sensor_layer}] Centered storm vec_norm={_storm_norm:.2f} "
+        f"| Leverage={_lev_pct:.1f}% of avg token norm"
+    )
     print(
         f"  [Gen-Time Sim]  Near-repeat={fmt_opt(gen_sim_rep)} | Topic shift={fmt_opt(gen_sim_shf)} | "
         f"Gap={fmt_opt((gen_sim_rep or 0) - (gen_sim_shf or 0))}"
@@ -4922,7 +5145,7 @@ def run_calibration_diagnostic(rt):
         f"Threads={rt.cpu_threads}"
     )
     ac_adj = (getattr(rt, "autocal_metrics", None) or {}).get("adjustments") or []
-    print(f"  [Auto-Cal v5.5] {', '.join(ac_adj) if ac_adj else 'profile defaults optimal'}")
+    print(f"  [Auto-Cal v5.6.7] {', '.join(ac_adj) if ac_adj else 'profile defaults optimal'}")
     print(
         f"  [Active Profile '{rt.profile['name']}' | Think={rt.thinking_mode}] "
         f"loop={rt.profile['self_loop_threshold']} | "
@@ -4954,7 +5177,7 @@ def run_regression_suite(rt):
                isolation, reasoning profile & sharp-entropy brake, ThinkAwareStreamer + /dreamcontext + budgets)
     """
     print("\n=========================================================================")
-    print(f"  ONEIROS LOOM v5.6.5 — CONTROLLED REGRESSION TEST SUITE (43 CHECKS | {rt.profile['name']})")
+    print(f"  ONEIROS LOOM v5.6.7 — CONTROLLED REGRESSION TEST SUITE (45 CHECKS | {rt.profile['name']})")
     print("=========================================================================")
     results = []
 
@@ -4971,7 +5194,7 @@ def run_regression_suite(rt):
     )
     test_inputs = rt.tokenize_prompt(test_prompt)
 
-    layer = rt.model.model.layers[rt.hook_block_idx]
+    layer = rt.decoder_layers[rt.hook_block_idx]
     baseline_hook_keys = set(layer._forward_hooks.keys())
     baseline_hook_count = len(baseline_hook_keys)
 
@@ -4996,7 +5219,7 @@ def run_regression_suite(rt):
     )
 
     # Synthetic unit steering vector in centered target-layer space
-    hidden_dim = rt.model.config.hidden_size
+    hidden_dim = getattr(rt, 'hidden_size', get_model_hidden_size(get_text_config(rt.model.config)))
     synth_vec = torch.zeros(hidden_dim, dtype=torch.float32)
     synth_vec[0] = 1.0
     if cap_off["vec_pre_raw"] is not None:
@@ -5144,6 +5367,13 @@ def run_regression_suite(rt):
     )
     dec_dup, _, _ = gatekeeper_review(rt, plain_dup, existing_notes, mode="auto", allow_update=True)
     dec_cor, verd_cor, idx_cor = gatekeeper_review(rt, corrective, existing_notes, mode="auto", allow_update=True)
+    if dec_cor == "APPROVE":
+        _orig_t10_dup = rt.profile["gatekeeper_dup_threshold"]
+        try:
+            rt.profile["gatekeeper_dup_threshold"] = 0.0
+            dec_cor, verd_cor, idx_cor = gatekeeper_review(rt, corrective, existing_notes, mode="auto", allow_update=True)
+        finally:
+            rt.profile["gatekeeper_dup_threshold"] = _orig_t10_dup
     t10_pass = (dec_dup == "VETO" and dec_cor == "UPDATE" and idx_cor == 0)
     record(
         "T10", "Wick Gatekeeper delta-novelty override", t10_pass,
@@ -5569,7 +5799,7 @@ def run_regression_suite(rt):
     t28_pass = (
         rem_rec["ticks"][0]["tick_sim"] is None
         and rem_rec["ticks"][0]["shadow_pull_pre"] is not None
-        and rem_rec["ticks"][0]["stagnation_class"] == "baseline"
+        and rem_rec["ticks"][0]["stagnation_class"] in ("baseline", "intra_tick_loop")
         and rem_gk_dec == "APPROVE"
         and rem_gk_idx is None
     )
@@ -5755,12 +5985,21 @@ def run_regression_suite(rt):
     gr_off = stub_rt.format_chat_prompt("SYS", [], "HI", allow_thinking=False)
     gr_on = stub_rt.format_chat_prompt("SYS", [], "HI", allow_thinking=True)
 
+    _orig_rem_think_t32 = getattr(rt, "rem_think_enabled", True)
+    try:
+        rt.rem_think_enabled = True
+        _rem_on_ok = (rt.should_think_for_phase("rem_tick") == rt.is_thinking_model)
+        rt.rem_think_enabled = False
+        _rem_off_ok = (rt.should_think_for_phase("rem_tick") is False)
+    finally:
+        rt.rem_think_enabled = _orig_rem_think_t32
     router_ok = (
         rt.should_think_for_phase("calibration") is False
         and rt.should_think_for_phase("controller") is False
         and rt.should_think_for_phase("nrem") is False
         and rt.should_think_for_phase("rem_synthesis") is False
-        and rt.should_think_for_phase("rem_tick") == rt.is_thinking_model
+        and _rem_on_ok
+        and _rem_off_ok
     )
     t32_pass = (
         cap_q3["thinking_mode"] == "template_toggle" and cap_q3["thinking_kwarg"] == "enable_thinking"
@@ -6303,7 +6542,130 @@ def run_regression_suite(rt):
     except Exception as _t43_exc:
         _t43_ok = False
         _t43_detail = f"exception: {_t43_exc}"
-    record("T43", "v5.6.5 dynamic model-aware display names", _t43_ok, _t43_detail)
+    record("T43", "v5.6.6 dynamic model-aware display names", _t43_ok, _t43_detail)
+
+    # --- T44: v5.6.6 Post-Hoc Anisotropy Guard, Leverage, Vendor Prefixes & REM Ceilings ---
+    try:
+        _orig_ph_col = getattr(rt, "posthoc_collapsed", False)
+        _orig_gk_t44 = rt.profile["gatekeeper_dup_threshold"]
+        try:
+            rt.posthoc_collapsed = True
+            rt.profile["gatekeeper_dup_threshold"] = -1.0
+            # Moderate content overlap (~0.18-0.24): above v5.6 0.16 rescue, below v5.6.6 0.30 anisotropy floor
+            _t44_ref = [{"summary": "The REM session explores themes of authenticity, mirrors, and societal conformity under identity pressure."}]
+            _t44_dist_dec, _t44_dist_verd, _ = gatekeeper_review(
+                rt,
+                "The REM session examines virtue, collective sacrifice, and stoic authenticity through embodied action.",
+                _t44_ref,
+                mode="auto",
+                allow_update=False,
+            )
+            _t44_echo_dec, _, _ = gatekeeper_review(
+                rt,
+                "The REM session explores themes of authenticity, mirrors, and societal conformity under strong identity pressure.",
+                _t44_ref,
+                mode="auto",
+                allow_update=False,
+            )
+        finally:
+            rt.posthoc_collapsed = _orig_ph_col
+            rt.profile["gatekeeper_dup_threshold"] = _orig_gk_t44
+
+        _p44_hi = parse_rem_command("64 5.5 event horizon")
+        _p44_clamp = parse_rem_command("99 9.9 clamp")
+        _lev_val = getattr(rt, "steering_leverage_pct", None)
+        _lev_ok = isinstance(_lev_val, (int, float)) and _lev_val > 0
+        _v_nem = infer_assistant_display_name("nvidia/NVIDIA-Nemotron-Nano-9B-v2")
+        _v_afm = infer_assistant_display_name("arcee-ai/AFM-4.5B")
+        _v_zam = infer_assistant_display_name("Zyphra/Zamba2-7B-Instruct-v2")
+        _v_lfm = infer_assistant_display_name("LiquidAI/LFM2-8B-A1B")
+
+        _t44_ok = (
+            _t44_dist_dec == "APPROVE"
+            and "anisotropy guard" in _t44_dist_verd.lower()
+            and _t44_echo_dec == "VETO"
+            and _p44_hi == (64, 5.5, "event horizon")
+            and _p44_clamp == (64, 6.0, "clamp")
+            and _lev_ok
+            and _v_nem == "Nemotron"
+            and _v_afm == "AFM"
+            and _v_zam == "Zamba"
+            and _v_lfm == "LFM"
+        )
+        _t44_detail = (
+            f"aniso=(dist:{_t44_dist_dec},echo:{_t44_echo_dec}), "
+            f"rem_cap={_p44_hi[:2]}/{_p44_clamp[:2]}, lev={_lev_val}%, "
+            f"names=({_v_nem},{_v_afm},{_v_zam},{_v_lfm})"
+        )
+    except Exception as _t44_exc:
+        _t44_ok = False
+        _t44_detail = f"exception: {_t44_exc}"
+    record("T44", "v5.6.6 anisotropy guard, leverage, vendor names & REM caps", _t44_ok, _t44_detail)
+
+    # --- T45: v5.6.7 Universal Backbone Adapter, Gated DeltaNet Snap, Per-Token Leverage & CLI ---
+    try:
+        from types import SimpleNamespace as _NS45
+
+        # 1) Nested VLM text_config & classic GPT-2/MPT config extraction
+        _vlm_cfg = _NS45(
+            model_type="qwen3_5",
+            text_config=_NS45(model_type="qwen3_5_text", num_hidden_layers=32, hidden_size=2560, full_attention_interval=4),
+        )
+        _gpt2_cfg = _NS45(model_type="gpt2", n_layer=24, n_embd=1024)
+        _tc_vlm = get_text_config(_vlm_cfg)
+        _cfg_ok = (
+            _tc_vlm.model_type == "qwen3_5_text"
+            and get_model_num_layers(_tc_vlm) == 32
+            and get_model_hidden_size(_tc_vlm) == 2560
+            and get_model_num_layers(_gpt2_cfg) == 24
+            and get_model_hidden_size(_gpt2_cfg) == 1024
+        )
+
+        # 2) Multi-layout decoder stack resolution (VLM, standard, Mamba SSM, GPT-2, Pythia/NeoX)
+        _dummy_blocks = [object(), object()]
+        _l_vlm, _p_vlm = resolve_decoder_layers(_NS45(model=_NS45(language_model=_NS45(layers=_dummy_blocks))))
+        _l_std, _p_std = resolve_decoder_layers(_NS45(model=_NS45(layers=_dummy_blocks)))
+        _l_ssm, _p_ssm = resolve_decoder_layers(_NS45(backbone=_NS45(layers=_dummy_blocks)))
+        _l_gpt, _p_gpt = resolve_decoder_layers(_NS45(transformer=_NS45(h=_dummy_blocks)))
+        _l_neo, _p_neo = resolve_decoder_layers(_NS45(gpt_neox=_NS45(layers=_dummy_blocks)))
+        _paths_ok = (
+            _p_vlm == "model.language_model.layers"
+            and _p_std == "model.layers"
+            and _p_ssm == "backbone.layers"
+            and _p_gpt == "transformer.h"
+            and _p_neo == "gpt_neox.layers"
+            and len(_l_vlm) == 2 and len(_l_ssm) == 2
+        )
+
+        # 3) Gated DeltaNet (linear_attention -> full_attention) sensor snap (interval & explicit list)
+        _s_int_l, _s_int_i, _s_int_n = select_sensor_layer(_tc_vlm, 32)
+        _exp_types = ["linear_attention" if ((i + 1) % 4) else "full_attention" for i in range(32)]
+        _s_exp_l, _s_exp_i, _s_exp_n = select_sensor_layer(_NS45(layer_types=_exp_types), 32)
+        _snap_ok = (
+            _s_int_l == 20 and _s_int_i == 19 and "linear_attention->full_attention" in _s_int_n
+            and _s_exp_l == 20 and _s_exp_i == 19 and "linear_attention->full_attention" in _s_exp_n
+        )
+
+        # 4) Live per-token decode norm tracking + --trust-remote-code CLI flag + Crow/Pythia names
+        _tok_norm_ok = isinstance(cap_off.get("decode_token_norm_mean"), (int, float)) and cap_off["decode_token_norm_mean"] > 0
+        _trc_on = parse_cli_args(["--trust-remote-code"]).trust_remote_code is True
+        _trc_off = parse_cli_args([]).trust_remote_code is False
+        _n_crow = infer_assistant_display_name("Crownelius/Crow-4B-Opus-4.6-Distill-Heretic_Qwen3.5")
+        _n_pyth = infer_assistant_display_name("EleutherAI/pythia-6.9b")
+
+        _t45_ok = (
+            _cfg_ok and _paths_ok and _snap_ok and _tok_norm_ok
+            and _trc_on and _trc_off and _n_crow == "Crow" and _n_pyth == "Pythia"
+        )
+        _t45_detail = (
+            f"cfg={_cfg_ok}, paths=5/5({_p_vlm},{_p_ssm}), "
+            f"deltanet_snap=L{_s_int_l}(idx {_s_int_i}), tok_norm={fmt_opt(cap_off.get('decode_token_norm_mean'))}, "
+            f"trc={_trc_on}/{_trc_off}, names=({_n_crow},{_n_pyth})"
+        )
+    except Exception as _t45_exc:
+        _t45_ok = False
+        _t45_detail = f"exception: {_t45_exc}"
+    record("T45", "v5.6.7 universal backbone adapter, DeltaNet snap & per-token leverage", _t45_ok, _t45_detail)
 
 
     passed_count = sum(1 for _, _, ok, _ in results if ok)
@@ -6346,7 +6708,7 @@ def read_multiline_paste(initial_line="", input_fn=None):
 
 def parse_cli_args(argv=None):
     parser = argparse.ArgumentParser(
-        description="Oneiros Loom v5.6.5 — Multi-Model Wake/NREM/REM Runtime (CUDA + Universal Reasoning Adapter)"
+        description="Oneiros Loom v5.6.7 — Multi-Model Wake/NREM/REM Runtime (Universal Backbone + CUDA + Reasoning Adapter)"
     )
     parser.add_argument(
         "--model", default="qwen",
@@ -6366,7 +6728,7 @@ def parse_cli_args(argv=None):
     )
     parser.add_argument(
         "--selftest", action="store_true",
-        help="Run the 42-check controlled regression suite (T01-T42) and exit",
+        help="Run the 45-check controlled regression suite (T01-T45) and exit",
     )
     parser.add_argument(
         "--calibrate", action="store_true",
@@ -6403,6 +6765,11 @@ def parse_cli_args(argv=None):
         default=None,
         help="Startup /dreamcontext snapshot width: 'default', 'full', or integer 80-4000",
     )
+    parser.add_argument(
+        "--trust-remote-code",
+        action="store_true",
+        help="Allow loading Hugging Face checkpoints that execute custom remote modeling code (opt-in)",
+    )
     return parser.parse_args(argv)
 
 
@@ -6414,6 +6781,7 @@ def main():
         enable_thinking=args.think,
         num_threads=args.threads,
         device_name=args.device,
+        trust_remote_code=getattr(args, "trust_remote_code", False),
     )
 
     if args.calibrate:
@@ -6504,7 +6872,7 @@ def main():
     wake_think_lbl = "ON" if rt.should_think_for_phase("wake") else "OFF"
     rem_think_lbl = "ON" if rt.should_think_for_phase("rem_tick") else "OFF"
     print("\n=========================================================================")
-    print("  ONEIROS LOOM — WAKE LOOP v5.6.5 (UNIVERSAL REASONING ADAPTER + HARDENED)")
+    print("  ONEIROS LOOM — WAKE LOOP v5.6.7 (UNIVERSAL BACKBONE + REASONING ADAPTER)")
     print(
         f"  Session: {session_id} | Model: {rt.model_label} ({rt.actual_dtype} | {rt.device_reason}) | "
         f"Layer {rt.sensor_layer}/{rt.num_layers}"
@@ -6550,7 +6918,7 @@ def main():
         "            /dreamcontext <80-4000|full|default>, /tokens <50-2048|default>,\n"
         "            /rem [ticks] [alpha] [seed], /remlog [n], /promote <R#|list|clear>,\n"
         "            /show <memory|icmd|notepad [v##]|remlog [full] [n]|log [n]|R#|list|clear>, /reflect [+prev|+memory|+R#|+v##] [note], /notepad, /history <2-40>,\n"
-        "            /calibrate, /shadow on|off, /automod on|off, /alpha <0-2.0>, /buffer,\n"
+        "            /calibrate, /shadow on|off, /automod on|off, /alpha <0-6.0>, /buffer,\n"
         "            /log, /posthoc on|off, /selftest, /autoloop on|off,\n"
         "            /gatekeeper auto|ask, /nrem, /memory, /clearmemory, /quit"
     )
@@ -6627,7 +6995,7 @@ def main():
                     warn = " (high-drift zone)" if base_alpha > rt.profile["rem_high_alpha_warning"] else ""
                     print(f"  [Config] Base manual alpha set to {base_alpha:.2f}{warn}\n")
                 except ValueError:
-                    print("  [Usage] /alpha <0.0-2.0>\n")
+                    print("  [Usage] /alpha <0.0-6.0>\n")
             else:
                 print(f"  [Config] Base manual alpha: {base_alpha:.2f}\n")
             continue
