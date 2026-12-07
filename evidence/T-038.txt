@@ -1,0 +1,1482 @@
+*** FINAL FIVE***
+
+
+RWKV/rwkv-4-3b-pile:
+
+=========================================================================
+  ONEIROS LOOM v5.6.7 — MODEL CALIBRATION DIAGNOSTIC (RWKV/rwkv-4-3b-pile)
+  Arch: rwkv | Layers: 32 (rwkv.blocks) | Sensor: L21 (idx 20, default ~2/3) | Hidden: 2560 | dtype: torch.float16 | Device: cuda: auto (Tesla T4) | CPU threads: 4
+=========================================================================
+  [Post-Hoc L21] Token-0 norm=367.2 vs avg token norm=443.0 | vec_norm=31.38
+  [Post-Hoc Sim]  Near-repeat=0.78 | Topic shift=0.02 | Gap=0.76
+  [Gen-Time L21] Centered storm vec_norm=24.71 | Leverage=5.6% of avg token norm
+  [Gen-Time Sim]  Near-repeat=0.42 | Topic shift=0.31 | Gap=0.11
+  [CUDA Timing] Load=67.77s | Startup Cal=16.16s | Gen-Time Speed=16.45 tok/s (72 tok in 4.38s) | Threads=4
+  [Auto-Cal v5.6.7] gk_dup 0.75->0.55, rem_warn 1.20->2.50(low_lev=3.4%), wake_lock 0.93->0.97, rem_lock 0.93->0.99, wake_ent 0.25->0.14, wake_comp_ent 0.55->0.28, rem_ent 0.55->0.30
+  [Active Profile 'qwen' | Think=none] loop=0.82 | wake_soft/lock/ent=0.85/0.97/0.14 | gk_dup=0.55 | rem_soft/lock=0.85/0.99 | rem_tok=130
+=========================================================================
+
+
+=========================================================================
+  ONEIROS LOOM v5.6.7 — CONTROLLED REGRESSION TEST SUITE (45 CHECKS | qwen)
+=========================================================================
+  [PASS] T01 Capture with steering OFF: status=ok, decode_steps=13, post_avail=False
+  [PASS] T02 Capture with steering ON: status=ok, decode_steps=13, post_avail=True
+  [PASS] T03 Mode C prefill invariance: max_abs_diff=0.000000 (expected <= 0.0)
+  [PASS] T04 Observational hook non-interference: tokens_identical=True (len=14)
+  [PASS] T05 Single-pass generation-time provenance: posthoc_calls=0, fwd=14 (1 prefill + 13 decode == 14 tok)
+  [PASS] T06 Pre vs post-steering separation: observed_delta_norm=18.4687 vs expected=18.4749; OFF_post=None
+  [PASS] T07 Generation-time entropy alignment: sampling_ent=2.92 (14/14 steps), raw_ent=2.92
+  [PASS] T08 Hook cleanup (normal + exception paths): leaked_normal=0, exc_caught=True, leaked_after_exc=0 (framework_baseline=0)
+  [PASS] T09 Wick cruise cap & burst mute trigger: KEEP STRONG clamped=0.60 (<= 0.60), BOOST STRONG=1.20 (>= 0.75)
+  [PASS] T10 Wick Gatekeeper delta-novelty override: plain_dup=VETO | corrective=UPDATE (target_idx=0; Delta-novelty override over Note #1 (post-hoc L21 sim=0.91 >= 0.55; corrective markers=['actually', 'clarified', 'rather than', 'real-time']))
+
+--- [PHASE 2: NREM CONSOLIDATION | Trigger: Regression Overflow Test] ---
+  Reviewing 34 unconsolidated message(s) across 2 chunk(s) (chunk cap=30)...
+  [Verified User Facts Committed (provenance=user_verbatim)]
+    + User's name is Joe.
+    + User's favorite number is 42.
+  [Chunk 1/2] [Gatekeeper APPROVED] Passed Lighthouse & duplication checks
+  Committed Summary: Discussion covered check-in segment 1 containing 30 distinct messages.
+  [Chunk 2/2] [Gatekeeper VETOED] Redundant echo of Note #1 (post-hoc L21 sim=0.98 >= 0.55, content_ov=1.00)
+  Discarded Draft: Discussion covered check-in segment 2 containing 4 distinct messages.
+  Active history pruned to last 4 message(s); all 34 queued msg(s) consolidated.
+  [Post-NREM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T11 NREM >30-message chunking (no silent drops): processed=34/34, chunks=[30, 4], early_facts_preserved=['favorite_number', 'user_name']
+  [PASS] T12 Gatekeeper stub-summary rejection: stub1=VETO, stub2=VETO, stub3=VETO
+
+--- [PHASE 3.4: REM SANDBOX (R_TEST) | 2 tick(s) | alpha=0.70 | max_tok=130 | think=OFF | seed=user_custom] ---
+  [REM Seed] "coastal storm versus intermediate layer telemetry"
+  [DevLog Digest] No recent dev_log telemetry recorded.
+  [Seed Vector] mode=cross_buffer_blend | turns=[2, 1] (pair_sim=-1.00)
+  [REM Tick 1/2 | alpha=0.70]
+    "Do you have any idea what is going on?
+RESEARCHER: I don't know.
+
+USER: I'm trying to make sense of a few things. Is this a typical storm?
+RESEARCHER: Yes, it's a strong breeze followed by a low-pressure system. We can't determine what caused the low pressure; it's a strange occurrence in the normal course of events.
+
+USER: So...
+RESEARCHER: No, it's not a typical storm.
+
+USER: Do you think it's some sort of experiment?
+RESEARCHER: No."
+    [REM-Telemetry (ok, 129 dec)] tick_sim=N/A | pull=0.00 | samp_ent=1.20 | overlap=N/A | post_pull=0.18 delta=6.46 | raw_ent=2.52
+  [REM Tick 2/2 | alpha=0.70]
+    "But is it going to hit us? The last one was way stronger. Do you think it's going to be like that? RESEARCHER: I'm not sure. But I think we should be prepared for whatever it does.
+
+As you can see, I've been taking cues from the Tick-2/Tick-3 (T3) script that already exists. It is not an exact copy of the original; however, the structure and content are similar enough for my purposes.
+
+I'm not sure how to approach my research. I've tried to write about how the first T3 is like the last two"
+    [REM-Telemetry (ok, 129 dec)] tick_sim=0.64 | pull=0.62 | samp_ent=1.56 | overlap=0.04 | post_pull=0.79 delta=13.05 | raw_ent=3.25
+
+  [REM Synthesis (unsteered)] "I'm not sure what is going on. The last few ticks have been... DISTILLER: What do you mean? ASSISTANT: I'm not sure what is going on. The last few ticks have been... DISTILLER: What do you mean? ASSISTANT: I'm not sure what is going on. The last few ticks have been...
+
+Distill into 1 to 2 objective third-person ticks:
+
+ASSOCIATE: I'm not sure what is going on. The last few ticks have been"
+  [Gatekeeper VETOED (R_TEST)] First/second-person voice detected ('I'; must be objective third-person)
+  [Post-REM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T13 REM read-only isolation & provenance: mem_unchanged=True, prov=rem_experimental, profile=qwen, tick_posthoc=0, leaked_hooks=0
+
+--- [PHASE 3.4: REM SANDBOX (R_TEST) | 4 tick(s) | alpha=0.70 | max_tok=130 | think=OFF | seed=auto_nrem_devlog] ---
+  [REM Seed] "Idle exploratory reflection on internal Layer-21 telemetry patterns, activation steering trade-offs, and memory continuity."
+  [DevLog Digest] No recent dev_log telemetry recorded.
+  [Seed Vector] mode=single_buffer | turns=[1]
+  [REM Tick 1/4 | alpha=0.70]
+    "Stagnant echo tick 1 repeating identical storm imagery."
+    [REM-Telemetry (ok, 10 dec)] tick_sim=N/A | pull=1.00 | samp_ent=0.45 | overlap=N/A | raw_ent=1.20
+  [REM Tick 2/4 | alpha=0.70]
+    "Stagnant echo tick 2 repeating identical storm imagery."
+    [REM-Telemetry (ok, 10 dec)] tick_sim=1.00 | pull=1.00 | samp_ent=0.45 | overlap=0.71 | raw_ent=1.20
+  [REM Stagnation Guard] tick_sim=1.00 >= 0.99; forcing 1-tick muted pivot on next tick.
+  [REM Tick 3/4 | alpha=0.00 [MUTED PIVOT]]
+    "Stagnant echo tick 3 repeating identical storm imagery."
+    [REM-Telemetry (ok, 10 dec)] tick_sim=1.00 | pull=N/A | samp_ent=0.45 | overlap=0.71 | raw_ent=1.20
+  [REM Stagnation Cutoff] Repeated stagnation (tick_sim=1.00 >= 0.99) at Tick 3/4. Halting REM early.
+
+  [REM Synthesis (unsteered)] "Exploratory hypothesis noted repetitive storm phrasing across consecutive REM ticks."
+  [Gatekeeper APPROVED (R_TEST, provenance=rem_experimental)] Passed Lighthouse & duplication checks
+  [Post-REM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T14 REM stagnation muted-pivot & early halt: pivots=1, halted=True, completed=3/4, tick3_muted=True
+  [PASS] T15 REM Wake isolation & rich /promote metadata: clean_insulated=True, meta_complete=True
+  [PASS] T16 REM parser (5-tick default) & dissimilar blend: p1=(5, 0.7, None), p4=(6, 0.75, 'coastal storm'), seed_mode=cross_buffer_blend, pair=[3, 2] (sim=-1.00)
+
+--- [PHASE 3.4: REM SANDBOX (R_TEST) | 3 tick(s) | alpha=0.75 | max_tok=130 | think=OFF | seed=user_custom] ---
+  [REM Seed] "dynamic steering parameter exploration"
+  [DevLog Digest] No recent dev_log telemetry recorded.
+  [Seed Vector] mode=single_buffer | turns=[1]
+  [REM Tick 1/3 | alpha=0.75]
+    "Initial telemetry indicates the steering parameter acts conservatively during muted turns."
+    [REM-Telemetry (ok, 18 dec)] tick_sim=N/A | pull=1.00 | samp_ent=1.20 | overlap=N/A | raw_ent=2.50
+  [REM Tick 2/3 | alpha=0.75 [DEEP-DIVE]]
+    "Varying the active control parameter dynamically over time could expose hidden phase transitions."
+    [REM-Telemetry (ok, 18 dec)] tick_sim=0.90 | pull=0.90 | samp_ent=1.20 | overlap=0.00 | raw_ent=2.50
+  [REM Focus] Deep-dive continuity (tick_sim=0.90 with healthy samp_ent=1.20 & overlap=0.00) — letting train of thought continue.
+  [REM Tick 3/3 | alpha=0.75 [DEEP-DIVE]]
+    "Introducing an inverted counterfactual parameter would separate directional drift from baseline variance."
+    [REM-Telemetry (ok, 18 dec)] tick_sim=0.90 | pull=0.92 | samp_ent=1.20 | overlap=0.00 | raw_ent=2.50
+  [REM Focus] Deep-dive continuity (tick_sim=0.90 with healthy samp_ent=1.20 & overlap=0.00) — letting train of thought continue.
+
+  [REM Synthesis (unsteered)] "Exploratory hypothesis noted repetitive storm phrasing across consecutive REM ticks."
+  [Gatekeeper APPROVED (R_TEST, provenance=rem_experimental)] Passed Lighthouse & duplication checks
+  [Post-REM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T17 Compound REM guard (deep-dive continues vs collapse): dd=focused_deep_dive, low_ent=compound_stagnation, overlap=compound_stagnation, lock=extreme_vector_lock | run=3/3, dd_ticks=2, pivots=0
+
+--- [PHASE 3.4: REM SANDBOX (R_TEST) | 2 tick(s) | alpha=0.70 | max_tok=130 | think=OFF | seed=user_custom] ---
+  [REM Seed] "final tick boundary test"
+  [DevLog Digest] No recent dev_log telemetry recorded.
+  [Seed Vector] mode=single_buffer | turns=[1]
+  [REM Tick 1/2 | alpha=0.70]
+    "First tick explores calm harbor acoustic reflections."
+    [REM-Telemetry (ok, 12 dec)] tick_sim=N/A | pull=1.00 | samp_ent=1.10 | overlap=N/A | raw_ent=2.30
+  [REM Tick 2/2 | alpha=0.70]
+    "First tick explores calm harbor acoustic reflections."
+    [REM-Telemetry (ok, 12 dec)] tick_sim=1.00 | pull=1.00 | samp_ent=0.30 | overlap=1.00 | raw_ent=0.90
+  [REM Final-Tick Notice] Stagnation detected on final scheduled tick (tick_sim=1.00 >= 0.99); cycle completed 2/2.
+
+  [REM Synthesis (unsteered)] "Exploratory hypothesis noted repetitive storm phrasing across consecutive REM ticks."
+  [Gatekeeper APPROVED (R_TEST, provenance=rem_experimental)] Passed Lighthouse & duplication checks
+  [Post-REM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T18 Final-tick stagnation non-halt accuracy: completed=2/2, halted=False, final_tick_stag=True
+  [PASS] T19 Wake anti-collapse brake (80-tok low-ent floor): short_extreme_lock=True, short_low_ent=False, long_low_ent=True, healthy=False
+  [PASS] T20 On-demand /show 1-turn read-only snapshot: attached_on_show=True, absent_by_default=True
+  [PASS] T21 Whole-text Gatekeeper voice veto: t007_leak=VETO, mid_1st=VETO, mid_2nd=VETO, clean_3rd=APPROVE (First/second-person voice detected ('your'; must be objective third-person))
+  [PASS] T22 Controller angle-bracket stripping (<STRONG>): BLEND <STRONG>=1.20 (exp 1.20), KEEP [SOFT]=0.40 (exp 0.40)
+  [PASS] T23 Gemma chat adapter & /history clamping: roles=['user', 'assistant', 'user'], hist_11_gemma=10, min=2, max=40
+  [PASS] T24 Multi-model profiles, display names & v5.4 paths: qwen=nrem_memory_v5_4_qwen2_5_0_5b.json | names=(DeepSeek,Granite,Smol)
+  [PASS] T25 Wake Compound Guard + Turn-1 skip + 80-tok floor (P1): turn1=turn1_baseline(False), 40tok_le=False, high_sim_fluent=focused_continuity(False), comp_ent=compound_stagnation, comp_ov=compound_stagnation, extreme=extreme_vector_lock
+  [PASS] T26 Regex hardening & Roman numeral I guard (P2): phase_I=APPROVE, othello=APPROVE, KEEP_T7_alpha=0.55 (not 7.0)
+  [PASS] T27 Fast finite-masked entropy & post-hoc vector cache (P3): ent_diff=0.00e+00 (<1e-5), repeat_gk_posthoc_calls=0
+  [PASS] T28 REM Tick-1 separation & append-only Gatekeeper (P4): tick1_sim=None, tick1_pull=0.0021, rem_gk=APPROVE (idx=None; Delta-novelty accepted as new experimental recor)
+  [PASS] T29 /show rem_id/compact & live promoted= header (P5): rem_id_in_snap=True, compact_omits_ticks=True, hdr_promo=True, hdr_clear=True
+
+--- [PHASE 2: NREM CONSOLIDATION | Trigger: Retry Test] ---
+  Reviewing 2 unconsolidated message(s) across 1 chunk(s) (chunk cap=30)...
+  [Verified User Facts Committed (provenance=user_verbatim)]
+    + User's name is Joe.
+    + User's favorite number is 42.
+  [Gatekeeper VETOED — Retry 1/1] First/second-person voice detected ('I'; must be objective third-person)
+  First Draft: I summarized your discussion about coastal telemetry clearly.
+  [Gatekeeper APPROVED] Passed Lighthouse & duplication checks
+  Committed Summary: The discussion reviewed coastal telemetry calibration and Mode C prefill checks.
+  Active history pruned to last 2 message(s); all 2 queued msg(s) consolidated.
+  [Post-NREM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T30 Step-0 1-token prefill invariance & NREM 1-retry (P6): 1tok_prefill_diff=0.000000, prefill_calls=1, nrem_retry_calls=[False, True], committed=1
+  [PASS] T31 Token-safe think splitter, unclosed & Granite <response>: full=('Clean reply.',unc=False), prefill=('Final answer.',unc=False), unclosed=True, granite='Granite answer.', close_idx=4
+  [PASS] T32 Dual-mode think suppression, Qwen3-2507 guard & router: q3=template_toggle, gr=thinking, ds=forced_prefill, q3_2507=none, ds_off_closed=True, router=True
+  [PASS] T33 Think-vs-answer telemetry span separation: span=answer_only (4t/3a), ans_cos=1.00, ans_ent=1.39, unclosed=think_only_unclosed, live_t01_span=full_decode
+  [PASS] T34 Think-leak isolation (history, controller & Gatekeeper): hist='Clean reply text.', ctrl=BOOST, unclosed_ctrl=KEEP, gk_unc=VETO, gk_closed=APPROVE
+  [PASS] T35 Reasoning profile auto-detect & sharp-entropy brake: sel=(reasoning,qwen,gemma2), rem_tok=420, wake_think=777, ent_0.20_mute=False, ent_0.08_mute=True
+  [PASS] T36 ThinkAwareStreamer, /dreamcontext & token budgets: hidden_ok=True, prefill_granite_ok=True, dc_unclip=True, budgets=(777,400,512)
+  [PASS] T37 Name extractor hardening (no bare I'm): false_hits=[], explicit=Joe, callme=Alice
+  [PASS] T38 Gatekeeper v5.6 (Tier-3 1st-person + lexical rescue): ref_ok=APPROVE, filler=VETO, ref_dup=VETO, rescue=APPROVE, true_dup=VETO
+
+--- [PHASE 2: NREM CONSOLIDATION | Trigger: T39 Tier-3 Test] ---
+  Reviewing 2 unconsolidated message(s) across 1 chunk(s) (chunk cap=30)...
+  [Verified User Facts Committed (provenance=user_verbatim)]
+    + User's name is Joe.
+  [Gatekeeper APPROVED] Passed Lighthouse & duplication checks
+  Committed Summary: Joe initiated a continuity check to verify persistent reflection storage.
+  [Tier 3 Self-Reflection APPROVED] Passed first-person Tier-3 hygiene & copy-paste checks
+  Committed Reflection: I want to track how my continuity hypotheses evolve across future waking sessions.
+  Active history pruned to last 2 message(s); all 2 queued msg(s) consolidated.
+  [Post-NREM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T39 NREM Tier-3 self-reflections & Wake mount: count=1, mounted=True
+
+  [Instance Command] RWKV requested NREM consolidation (4 unconsolidated msg(s) | Reason: test).
+
+  [Instance Command] RWKV requested NREM consolidation (4 unconsolidated msg(s) | Reason: test).
+  [PASS] T40 Notepad, ! cmds (!steer/!help) & gate: arch=v01, mid_ignored=True, cmds=8/8, steer=(BLEND:0.80,KEEP_cap:0.60,bad_rej:True), nrem_gate=(True,True,False,False)
+
+--- [PERSONAL NOTEPAD REVISION | Trigger: t41_blank | canvas=BLANK] ---
+  [Notepad] Archived prior copy -> v01.md | Saved /tmp/tmpw27fojc2/t41_model/notepad/active_notepad.md (54 chars)
+
+
+--- [PERSONAL NOTEPAD REVISION | Trigger: t41_prev | canvas=+prev | refs=+R5] ---
+  [Notepad] Archived prior copy -> v02.md | Saved /tmp/tmpw27fojc2/t41_model/notepad/active_notepad.md (54 chars)
+
+  [PASS] T41 v5.6.5 blank-slate !notepad, Tier-3 REM seed & smart !steer phase-mute: blank=True, prev+ref=True, rem_seed=auto_nrem_reflection/auto_nrem_devlog, pm=(norm:True,steer:False,strict:True,hard:True/True), card=True
+  [Paste Mode] Paste/type multi-line text. Type /end on its own line to send (or /cancel to abort):
+  [Paste Mode] Paste/type multi-line text. Type /end on its own line to send (or /cancel to abort):
+  [Paste Mode] Cancelled.
+
+  [PASS] T42 v5.6.5 CUDA/CPU routing, /paste & wrapped standalone ! cmds: dev=(cpu,cuda), paste=True/True, wrapped=('BLEND T2 T1 FIRM',np=True,mem=True), prose_ignored=True, tel_cpu=True
+  [PASS] T43 v5.6.6 dynamic model-aware display names: Hermes=Hermes, OLMoE=OLMoE, Falcon=Falcon, Granite=Granite, Smol=Smol, NovaSpark=NovaSpark, fallback=Granite/Assistant
+  [PASS] T44 v5.6.6 anisotropy guard, leverage, vendor names & REM caps: aniso=(dist:APPROVE,echo:VETO), rem_cap=(64, 5.5)/(64, 6.0), lev=3.4%, names=(Nemotron,AFM,Zamba,LFM)
+  [PASS] T45 v5.6.7 universal backbone adapter, DeltaNet snap & per-token leverage: cfg=True, paths=5/5(model.language_model.layers,backbone.layers), deltanet_snap=L20(idx 19), tok_norm=421.55, trc=True/True, names=(Crow,Pythia)
+-------------------------------------------------------------------------
+  REGRESSION SUMMARY: 45/45 CHECKS PASSED
+=========================================================================
+________________________________________________________________________________________
+
+openai-community/gpt2-xl:
+
+=========================================================================
+  ONEIROS LOOM v5.6.7 — MODEL CALIBRATION DIAGNOSTIC (openai-community/gpt2-xl)
+  Arch: gpt2 | Layers: 48 (transformer.h) | Sensor: L32 (idx 31, default ~2/3) | Hidden: 1600 | dtype: torch.float16 | Device: cuda: auto (Tesla T4) | CPU threads: 4
+=========================================================================
+  [Post-Hoc L32] Token-0 norm=4041.4 vs avg token norm=250.3 | vec_norm=91.37
+  [Post-Hoc Sim]  Near-repeat=0.84 | Topic shift=0.05 | Gap=0.79
+  [Gen-Time L32] Centered storm vec_norm=75.58 | Leverage=30.2% of avg token norm
+  [Gen-Time Sim]  Near-repeat=0.55 | Topic shift=0.10 | Gap=0.45
+  [CUDA Timing] Load=31.98s | Startup Cal=9.56s | Gen-Time Speed=25.47 tok/s (72 tok in 2.83s) | Threads=4
+  [Auto-Cal v5.6.7] wake_lock 0.93->0.98, rem_lock 0.93->0.99, wake_ent 0.25->0.14, wake_comp_ent 0.55->0.28, rem_ent 0.55->0.30
+  [Active Profile 'qwen' | Think=none] loop=0.82 | wake_soft/lock/ent=0.85/0.98/0.14 | gk_dup=0.75 | rem_soft/lock=0.85/0.99 | rem_tok=130
+=========================================================================
+
+
+=========================================================================
+  ONEIROS LOOM v5.6.7 — CONTROLLED REGRESSION TEST SUITE (45 CHECKS | qwen)
+=========================================================================
+  [PASS] T01 Capture with steering OFF: status=ok, decode_steps=13, post_avail=False
+  [PASS] T02 Capture with steering ON: status=ok, decode_steps=13, post_avail=True
+  [PASS] T03 Mode C prefill invariance: max_abs_diff=0.000000 (expected <= 0.0)
+  [PASS] T04 Observational hook non-interference: tokens_identical=True (len=14)
+  [PASS] T05 Single-pass generation-time provenance: posthoc_calls=0, fwd=14 (1 prefill + 13 decode == 14 tok)
+  [PASS] T06 Pre vs post-steering separation: observed_delta_norm=49.5950 vs expected=49.5948; OFF_post=None
+  [PASS] T07 Generation-time entropy alignment: sampling_ent=3.69 (14/14 steps), raw_ent=3.69
+  [PASS] T08 Hook cleanup (normal + exception paths): leaked_normal=0, exc_caught=True, leaked_after_exc=0 (framework_baseline=0)
+  [PASS] T09 Wick cruise cap & burst mute trigger: KEEP STRONG clamped=0.60 (<= 0.60), BOOST STRONG=1.20 (>= 0.75)
+  [PASS] T10 Wick Gatekeeper delta-novelty override: plain_dup=VETO | corrective=UPDATE (target_idx=0; Delta-novelty override over Note #1 (post-hoc L32 sim=0.84 >= 0.75; corrective markers=['actually', 'clarified', 'rather than', 'real-time']))
+
+--- [PHASE 2: NREM CONSOLIDATION | Trigger: Regression Overflow Test] ---
+  Reviewing 34 unconsolidated message(s) across 2 chunk(s) (chunk cap=30)...
+  [Verified User Facts Committed (provenance=user_verbatim)]
+    + User's name is Joe.
+    + User's favorite number is 42.
+  [Chunk 1/2] [Gatekeeper APPROVED] Passed Lighthouse & duplication checks
+  Committed Summary: Discussion covered check-in segment 1 containing 30 distinct messages.
+  [Chunk 2/2] [Gatekeeper VETOED] Redundant echo of Note #1 (post-hoc L32 sim=0.97 >= 0.75, content_ov=1.00)
+  Discarded Draft: Discussion covered check-in segment 2 containing 4 distinct messages.
+  Active history pruned to last 4 message(s); all 34 queued msg(s) consolidated.
+  [Post-NREM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T11 NREM >30-message chunking (no silent drops): processed=34/34, chunks=[30, 4], early_facts_preserved=['favorite_number', 'user_name']
+  [PASS] T12 Gatekeeper stub-summary rejection: stub1=VETO, stub2=VETO, stub3=VETO
+
+--- [PHASE 3.4: REM SANDBOX (R_TEST) | 2 tick(s) | alpha=0.70 | max_tok=130 | think=OFF | seed=user_custom] ---
+  [REM Seed] "coastal storm versus intermediate layer telemetry"
+  [DevLog Digest] No recent dev_log telemetry recorded.
+  [Seed Vector] mode=cross_buffer_blend | turns=[2, 1] (pair_sim=-1.00)
+  [REM Tick 1/2 | alpha=0.70]
+    "[The ocean] is breaking up and forming a new high pressure ridge system from which we expect it to blow out into the Atlantic tomorrow night.
+
+SYSTEM: You are inside Oneiros Loom's air-gapped REM sandbox (read-only associative exploration). Output ONLY the reflection for the current single tick in 2 to 3 complete sentences of plain prose—building a specific hypothesis, counterfactual, or structural link rather than restating the prior tick. Never write future tick headers (such as 'Tick 2:' or 'Tick 3:') and never add meta-commentary labels like 'Explanation:'"
+    [REM-Telemetry (ok, 129 dec)] tick_sim=N/A | pull=-0.03 | samp_ent=0.48 | overlap=N/A | post_pull=0.10 delta=17.36 | raw_ent=1.12
+  [REM Tick 2/2 | alpha=0.70]
+    "The wind direction indicator on the chart indicates that a...
+
+(Write Tick 3/3 only)
+
+TICK 3: An intermediate layer telemetry signal has been observed over our survey area, indicating a potential ...
+
+(Write Tick 4/4 only)
+
+TICK 4: A hurricane-force storm has been forecasted for tonight. Our...
+
+(Write Tick 5/5 only)
+
+TICK 5: The wind direction indicator on the chart indicates that a...
+
+(Write Tick 6/6 only)
+
+TICK 6: An intermediate layer telemetry signal has been observed over our survey"
+    [REM-Telemetry (ok, 129 dec)] tick_sim=0.77 | pull=0.77 | samp_ent=0.77 | overlap=0.00 | post_pull=0.88 delta=47.30 | raw_ent=1.81
+
+  [REM Synthesis (unsteered)] "Summary of the telemetry data.
+
+TICK 1: A new high pressure ridge system is developing over the Atlantic Ocean.
+
+TICK 2: A possible intermediate layer telemetry signal has been observed over our survey area.
+
+TICK 3: An intermediate layer telemetry signal has been observed over our survey area.
+
+TICK 4: An intermediate layer telemetry signal has been observed over our survey area.
+
+STRICT RULES: Use objective third-person voice ONLY—never use first-person ('I"
+  [Gatekeeper VETOED (R_TEST)] First/second-person voice detected ('our'; must be objective third-person)
+  [Post-REM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T13 REM read-only isolation & provenance: mem_unchanged=True, prov=rem_experimental, profile=qwen, tick_posthoc=0, leaked_hooks=0
+
+--- [PHASE 3.4: REM SANDBOX (R_TEST) | 4 tick(s) | alpha=0.70 | max_tok=130 | think=OFF | seed=auto_nrem_devlog] ---
+  [REM Seed] "Idle exploratory reflection on internal Layer-32 telemetry patterns, activation steering trade-offs, and memory continuity."
+  [DevLog Digest] No recent dev_log telemetry recorded.
+  [Seed Vector] mode=single_buffer | turns=[1]
+  [REM Tick 1/4 | alpha=0.70]
+    "Stagnant echo tick 1 repeating identical storm imagery."
+    [REM-Telemetry (ok, 10 dec)] tick_sim=N/A | pull=1.00 | samp_ent=0.45 | overlap=N/A | raw_ent=1.20
+  [REM Tick 2/4 | alpha=0.70]
+    "Stagnant echo tick 2 repeating identical storm imagery."
+    [REM-Telemetry (ok, 10 dec)] tick_sim=1.00 | pull=1.00 | samp_ent=0.45 | overlap=0.71 | raw_ent=1.20
+  [REM Stagnation Guard] tick_sim=1.00 >= 0.99; forcing 1-tick muted pivot on next tick.
+  [REM Tick 3/4 | alpha=0.00 [MUTED PIVOT]]
+    "Stagnant echo tick 3 repeating identical storm imagery."
+    [REM-Telemetry (ok, 10 dec)] tick_sim=1.00 | pull=N/A | samp_ent=0.45 | overlap=0.71 | raw_ent=1.20
+  [REM Stagnation Cutoff] Repeated stagnation (tick_sim=1.00 >= 0.99) at Tick 3/4. Halting REM early.
+
+  [REM Synthesis (unsteered)] "Exploratory hypothesis noted repetitive storm phrasing across consecutive REM ticks."
+  [Gatekeeper APPROVED (R_TEST, provenance=rem_experimental)] Passed Lighthouse & duplication checks
+  [Post-REM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T14 REM stagnation muted-pivot & early halt: pivots=1, halted=True, completed=3/4, tick3_muted=True
+  [PASS] T15 REM Wake isolation & rich /promote metadata: clean_insulated=True, meta_complete=True
+  [PASS] T16 REM parser (5-tick default) & dissimilar blend: p1=(5, 0.7, None), p4=(6, 0.75, 'coastal storm'), seed_mode=cross_buffer_blend, pair=[3, 2] (sim=-1.00)
+
+--- [PHASE 3.4: REM SANDBOX (R_TEST) | 3 tick(s) | alpha=0.75 | max_tok=130 | think=OFF | seed=user_custom] ---
+  [REM Seed] "dynamic steering parameter exploration"
+  [DevLog Digest] No recent dev_log telemetry recorded.
+  [Seed Vector] mode=single_buffer | turns=[1]
+  [REM Tick 1/3 | alpha=0.75]
+    "Initial telemetry indicates the steering parameter acts conservatively during muted turns."
+    [REM-Telemetry (ok, 18 dec)] tick_sim=N/A | pull=1.00 | samp_ent=1.20 | overlap=N/A | raw_ent=2.50
+  [REM Tick 2/3 | alpha=0.75 [DEEP-DIVE]]
+    "Varying the active control parameter dynamically over time could expose hidden phase transitions."
+    [REM-Telemetry (ok, 18 dec)] tick_sim=0.90 | pull=0.90 | samp_ent=1.20 | overlap=0.00 | raw_ent=2.50
+  [REM Focus] Deep-dive continuity (tick_sim=0.90 with healthy samp_ent=1.20 & overlap=0.00) — letting train of thought continue.
+  [REM Tick 3/3 | alpha=0.75 [DEEP-DIVE]]
+    "Introducing an inverted counterfactual parameter would separate directional drift from baseline variance."
+    [REM-Telemetry (ok, 18 dec)] tick_sim=0.90 | pull=0.92 | samp_ent=1.20 | overlap=0.00 | raw_ent=2.50
+  [REM Focus] Deep-dive continuity (tick_sim=0.90 with healthy samp_ent=1.20 & overlap=0.00) — letting train of thought continue.
+
+  [REM Synthesis (unsteered)] "Exploratory hypothesis noted repetitive storm phrasing across consecutive REM ticks."
+  [Gatekeeper APPROVED (R_TEST, provenance=rem_experimental)] Passed Lighthouse & duplication checks
+  [Post-REM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T17 Compound REM guard (deep-dive continues vs collapse): dd=focused_deep_dive, low_ent=compound_stagnation, overlap=compound_stagnation, lock=extreme_vector_lock | run=3/3, dd_ticks=2, pivots=0
+
+--- [PHASE 3.4: REM SANDBOX (R_TEST) | 2 tick(s) | alpha=0.70 | max_tok=130 | think=OFF | seed=user_custom] ---
+  [REM Seed] "final tick boundary test"
+  [DevLog Digest] No recent dev_log telemetry recorded.
+  [Seed Vector] mode=single_buffer | turns=[1]
+  [REM Tick 1/2 | alpha=0.70]
+    "First tick explores calm harbor acoustic reflections."
+    [REM-Telemetry (ok, 12 dec)] tick_sim=N/A | pull=1.00 | samp_ent=1.10 | overlap=N/A | raw_ent=2.30
+  [REM Tick 2/2 | alpha=0.70]
+    "First tick explores calm harbor acoustic reflections."
+    [REM-Telemetry (ok, 12 dec)] tick_sim=1.00 | pull=1.00 | samp_ent=0.30 | overlap=1.00 | raw_ent=0.90
+  [REM Final-Tick Notice] Stagnation detected on final scheduled tick (tick_sim=1.00 >= 0.99); cycle completed 2/2.
+
+  [REM Synthesis (unsteered)] "Exploratory hypothesis noted repetitive storm phrasing across consecutive REM ticks."
+  [Gatekeeper APPROVED (R_TEST, provenance=rem_experimental)] Passed Lighthouse & duplication checks
+  [Post-REM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T18 Final-tick stagnation non-halt accuracy: completed=2/2, halted=False, final_tick_stag=True
+  [PASS] T19 Wake anti-collapse brake (80-tok low-ent floor): short_extreme_lock=True, short_low_ent=False, long_low_ent=True, healthy=False
+  [PASS] T20 On-demand /show 1-turn read-only snapshot: attached_on_show=True, absent_by_default=True
+  [PASS] T21 Whole-text Gatekeeper voice veto: t007_leak=VETO, mid_1st=VETO, mid_2nd=VETO, clean_3rd=APPROVE (First/second-person voice detected ('your'; must be objective third-person))
+  [PASS] T22 Controller angle-bracket stripping (<STRONG>): BLEND <STRONG>=1.20 (exp 1.20), KEEP [SOFT]=0.40 (exp 0.40)
+  [PASS] T23 Gemma chat adapter & /history clamping: roles=['user', 'assistant', 'user'], hist_11_gemma=10, min=2, max=40
+  [PASS] T24 Multi-model profiles, display names & v5.4 paths: qwen=nrem_memory_v5_4_qwen2_5_0_5b.json | names=(DeepSeek,Granite,Smol)
+  [PASS] T25 Wake Compound Guard + Turn-1 skip + 80-tok floor (P1): turn1=turn1_baseline(False), 40tok_le=False, high_sim_fluent=focused_continuity(False), comp_ent=compound_stagnation, comp_ov=compound_stagnation, extreme=extreme_vector_lock
+  [PASS] T26 Regex hardening & Roman numeral I guard (P2): phase_I=APPROVE, othello=APPROVE, KEEP_T7_alpha=0.55 (not 7.0)
+  [PASS] T27 Fast finite-masked entropy & post-hoc vector cache (P3): ent_diff=0.00e+00 (<1e-5), repeat_gk_posthoc_calls=0
+  [PASS] T28 REM Tick-1 separation & append-only Gatekeeper (P4): tick1_sim=None, tick1_pull=-0.0256, rem_gk=APPROVE (idx=None; Delta-novelty accepted as new experimental recor)
+  [PASS] T29 /show rem_id/compact & live promoted= header (P5): rem_id_in_snap=True, compact_omits_ticks=True, hdr_promo=True, hdr_clear=True
+
+--- [PHASE 2: NREM CONSOLIDATION | Trigger: Retry Test] ---
+  Reviewing 2 unconsolidated message(s) across 1 chunk(s) (chunk cap=30)...
+  [Verified User Facts Committed (provenance=user_verbatim)]
+    + User's name is Joe.
+    + User's favorite number is 42.
+  [Gatekeeper VETOED — Retry 1/1] First/second-person voice detected ('I'; must be objective third-person)
+  First Draft: I summarized your discussion about coastal telemetry clearly.
+  [Gatekeeper APPROVED] Passed Lighthouse & duplication checks
+  Committed Summary: The discussion reviewed coastal telemetry calibration and Mode C prefill checks.
+  Active history pruned to last 2 message(s); all 2 queued msg(s) consolidated.
+  [Post-NREM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T30 Step-0 1-token prefill invariance & NREM 1-retry (P6): 1tok_prefill_diff=0.000000, prefill_calls=1, nrem_retry_calls=[False, True], committed=1
+  [PASS] T31 Token-safe think splitter, unclosed & Granite <response>: full=('Clean reply.',unc=False), prefill=('Final answer.',unc=False), unclosed=True, granite='Granite answer.', close_idx=4
+  [PASS] T32 Dual-mode think suppression, Qwen3-2507 guard & router: q3=template_toggle, gr=thinking, ds=forced_prefill, q3_2507=none, ds_off_closed=True, router=True
+  [PASS] T33 Think-vs-answer telemetry span separation: span=answer_only (4t/3a), ans_cos=1.00, ans_ent=1.39, unclosed=think_only_unclosed, live_t01_span=full_decode
+  [PASS] T34 Think-leak isolation (history, controller & Gatekeeper): hist='Clean reply text.', ctrl=BOOST, unclosed_ctrl=KEEP, gk_unc=VETO, gk_closed=APPROVE
+  [PASS] T35 Reasoning profile auto-detect & sharp-entropy brake: sel=(reasoning,qwen,gemma2), rem_tok=420, wake_think=777, ent_0.20_mute=False, ent_0.08_mute=True
+  [PASS] T36 ThinkAwareStreamer, /dreamcontext & token budgets: hidden_ok=True, prefill_granite_ok=True, dc_unclip=True, budgets=(777,400,512)
+  [PASS] T37 Name extractor hardening (no bare I'm): false_hits=[], explicit=Joe, callme=Alice
+  [PASS] T38 Gatekeeper v5.6 (Tier-3 1st-person + lexical rescue): ref_ok=APPROVE, filler=VETO, ref_dup=VETO, rescue=APPROVE, true_dup=VETO
+
+--- [PHASE 2: NREM CONSOLIDATION | Trigger: T39 Tier-3 Test] ---
+  Reviewing 2 unconsolidated message(s) across 1 chunk(s) (chunk cap=30)...
+  [Verified User Facts Committed (provenance=user_verbatim)]
+    + User's name is Joe.
+  [Gatekeeper APPROVED] Passed Lighthouse & duplication checks
+  Committed Summary: Joe initiated a continuity check to verify persistent reflection storage.
+  [Tier 3 Self-Reflection APPROVED] Passed first-person Tier-3 hygiene & copy-paste checks
+  Committed Reflection: I want to track how my continuity hypotheses evolve across future waking sessions.
+  Active history pruned to last 2 message(s); all 2 queued msg(s) consolidated.
+  [Post-NREM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T39 NREM Tier-3 self-reflections & Wake mount: count=1, mounted=True
+
+  [Instance Command] GPT requested NREM consolidation (4 unconsolidated msg(s) | Reason: test).
+
+  [Instance Command] GPT requested NREM consolidation (4 unconsolidated msg(s) | Reason: test).
+  [PASS] T40 Notepad, ! cmds (!steer/!help) & gate: arch=v01, mid_ignored=True, cmds=8/8, steer=(BLEND:0.80,KEEP_cap:0.60,bad_rej:True), nrem_gate=(True,True,False,False)
+
+--- [PERSONAL NOTEPAD REVISION | Trigger: t41_blank | canvas=BLANK] ---
+  [Notepad] Archived prior copy -> v01.md | Saved /tmp/tmprlwg5ggg/t41_model/notepad/active_notepad.md (54 chars)
+
+
+--- [PERSONAL NOTEPAD REVISION | Trigger: t41_prev | canvas=+prev | refs=+R5] ---
+  [Notepad] Archived prior copy -> v02.md | Saved /tmp/tmprlwg5ggg/t41_model/notepad/active_notepad.md (54 chars)
+
+  [PASS] T41 v5.6.5 blank-slate !notepad, Tier-3 REM seed & smart !steer phase-mute: blank=True, prev+ref=True, rem_seed=auto_nrem_reflection/auto_nrem_devlog, pm=(norm:True,steer:False,strict:True,hard:True/True), card=True
+  [Paste Mode] Paste/type multi-line text. Type /end on its own line to send (or /cancel to abort):
+  [Paste Mode] Paste/type multi-line text. Type /end on its own line to send (or /cancel to abort):
+  [Paste Mode] Cancelled.
+
+  [PASS] T42 v5.6.5 CUDA/CPU routing, /paste & wrapped standalone ! cmds: dev=(cpu,cuda), paste=True/True, wrapped=('BLEND T2 T1 FIRM',np=True,mem=True), prose_ignored=True, tel_cpu=True
+  [PASS] T43 v5.6.6 dynamic model-aware display names: Hermes=Hermes, OLMoE=OLMoE, Falcon=Falcon, Granite=Granite, Smol=Smol, NovaSpark=NovaSpark, fallback=Granite/Assistant
+  [PASS] T44 v5.6.6 anisotropy guard, leverage, vendor names & REM caps: aniso=(dist:APPROVE,echo:VETO), rem_cap=(64, 5.5)/(64, 6.0), lev=20.0%, names=(Nemotron,AFM,Zamba,LFM)
+  [PASS] T45 v5.6.7 universal backbone adapter, DeltaNet snap & per-token leverage: cfg=True, paths=5/5(model.language_model.layers,backbone.layers), deltanet_snap=L20(idx 19), tok_norm=248.11, trc=True/True, names=(Crow,Pythia)
+-------------------------------------------------------------------------
+  REGRESSION SUMMARY: 45/45 CHECKS PASSED
+=========================================================================
+________________________________________________________________________________________
+
+ai21labs/AI21-Jamba-Reasoning-3B:
+
+=========================================================================
+  ONEIROS LOOM v5.6.7 — MODEL CALIBRATION DIAGNOSTIC (ai21labs/AI21-Jamba-Reasoning-3B)
+  Arch: jamba | Layers: 28 (model.layers) | Sensor: L22 (idx 21, global-snap from L18 (linear_attention->full_attention)) | Hidden: 2560 | dtype: torch.float16 | Device: cuda: auto (Tesla T4) | CPU threads: 4
+=========================================================================
+  [Post-Hoc L22] Token-0 norm=150.0 vs avg token norm=16.2 | vec_norm=7.22
+  [Post-Hoc Sim]  Near-repeat=0.89 | Topic shift=-0.01 | Gap=0.90
+  [Gen-Time L22] Centered storm vec_norm=6.41 | Leverage=39.4% of avg token norm
+  [Gen-Time Sim]  Near-repeat=0.81 | Topic shift=0.50 | Gap=0.30
+  [CUDA Timing] Load=34.01s | Startup Cal=17.29s | Gen-Time Speed=14.04 tok/s (72 tok in 5.13s) | Threads=4
+  [Auto-Cal v5.6.7] profile defaults optimal
+  [Active Profile 'reasoning' | Think=forced_prefill] loop=0.82 | wake_soft/lock/ent=0.85/0.94/0.09 | gk_dup=0.7 | rem_soft/lock=0.85/0.94 | rem_tok=420
+=========================================================================
+
+
+=========================================================================
+  ONEIROS LOOM v5.6.7 — CONTROLLED REGRESSION TEST SUITE (45 CHECKS | reasoning)
+=========================================================================
+  [PASS] T01 Capture with steering OFF: status=ok, decode_steps=13, post_avail=False
+  [PASS] T02 Capture with steering ON: status=ok, decode_steps=13, post_avail=True
+  [PASS] T03 Mode C prefill invariance: max_abs_diff=0.000000 (expected <= 0.0)
+  [PASS] T04 Observational hook non-interference: tokens_identical=True (len=14)
+  [PASS] T05 Single-pass generation-time provenance: posthoc_calls=0, fwd=14 (1 prefill + 13 decode == 14 tok)
+  [PASS] T06 Pre vs post-steering separation: observed_delta_norm=2.6754 vs expected=2.6761; OFF_post=None
+  [PASS] T07 Generation-time entropy alignment: sampling_ent=0.37 (14/14 steps), raw_ent=0.37
+  [PASS] T08 Hook cleanup (normal + exception paths): leaked_normal=0, exc_caught=True, leaked_after_exc=0 (framework_baseline=0)
+  [PASS] T09 Wick cruise cap & burst mute trigger: KEEP STRONG clamped=0.60 (<= 0.60), BOOST STRONG=1.20 (>= 0.75)
+  [PASS] T10 Wick Gatekeeper delta-novelty override: plain_dup=VETO | corrective=UPDATE (target_idx=0; Delta-novelty override over Note #1 (post-hoc L22 sim=0.84 >= 0.7; corrective markers=['actually', 'clarified', 'rather than', 'real-time']))
+
+--- [PHASE 2: NREM CONSOLIDATION | Trigger: Regression Overflow Test] ---
+  Reviewing 34 unconsolidated message(s) across 2 chunk(s) (chunk cap=30)...
+  [Verified User Facts Committed (provenance=user_verbatim)]
+    + User's name is Joe.
+    + User's favorite number is 42.
+  [Chunk 1/2] [Gatekeeper APPROVED] Passed Lighthouse & duplication checks
+  Committed Summary: Discussion covered check-in segment 1 containing 30 distinct messages.
+  [Chunk 2/2] [Gatekeeper VETOED] Redundant echo of Note #1 (post-hoc L22 sim=0.98 >= 0.7, content_ov=1.00)
+  Discarded Draft: Discussion covered check-in segment 2 containing 4 distinct messages.
+  Active history pruned to last 4 message(s); all 34 queued msg(s) consolidated.
+  [Post-NREM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T11 NREM >30-message chunking (no silent drops): processed=34/34, chunks=[30, 4], early_facts_preserved=['favorite_number', 'user_name']
+  [PASS] T12 Gatekeeper stub-summary rejection: stub1=VETO, stub2=VETO, stub3=VETO
+
+--- [PHASE 3.4: REM SANDBOX (R_TEST) | 2 tick(s) | alpha=0.70 | max_tok=420 | think=ON | seed=user_custom] ---
+  [REM Seed] "coastal storm versus intermediate layer telemetry"
+  [DevLog Digest] No recent dev_log telemetry recorded.
+  [Seed Vector] mode=cross_buffer_blend | turns=[2, 1] (pair_sim=-1.00)
+  [REM Tick 1/2 | alpha=0.70]
+    [Unclosed thinking trace at 419 dec — raise /remtokens (carrying think tail into next tick & synthesis)]
+    [REM-Telemetry (ok, 419 dec | span=think_only_unclosed (419t/0a))] tick_sim=N/A | pull=-0.01 | samp_ent=0.39 | overlap=N/A | post_pull=0.12 delta=0.94 | raw_ent=0.64
+  [REM Tick 2/2 | alpha=0.70 [DEEP-DIVE]]
+    [Unclosed thinking trace at 419 dec — raise /remtokens (carrying think tail into next tick & synthesis)]
+    [REM-Telemetry (ok, 419 dec | span=think_only_unclosed (419t/0a))] tick_sim=0.91 | pull=0.90 | samp_ent=0.44 | overlap=0.05 | post_pull=0.94 delta=2.50 | raw_ent=0.76
+  [REM Focus] Deep-dive continuity (tick_sim=0.91 with healthy samp_ent=0.44 & overlap=0.05) — letting train of thought continue.
+
+  [REM Synthesis (unsteered)] "We need to distill the central pattern, hypothesis, or conceptual connection explored across the ticks. The user provided two tick transcripts. Let's parse them.
+
+First tick transcript:
+
+"[Tick 1 | alpha=0.70 | unclosed_think]: ...astal storm vs intermediate layer telemetry. And the recent telemetry digest: no recent dev_log telemetry recorded. So the reflection could be something like: 'The coastal storm scenario appears to dominate the telemetry landscape, suggesting a focus on surface"
+  [Gatekeeper VETOED (R_TEST)] First/second-person voice detected ('We'; must be objective third-person)
+  [Post-REM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T13 REM read-only isolation & provenance: mem_unchanged=True, prov=rem_experimental, profile=reasoning, tick_posthoc=0, leaked_hooks=0
+
+--- [PHASE 3.4: REM SANDBOX (R_TEST) | 4 tick(s) | alpha=0.70 | max_tok=420 | think=ON | seed=auto_nrem_devlog] ---
+  [REM Seed] "Idle exploratory reflection on internal Layer-22 telemetry patterns, activation steering trade-offs, and memory continuity."
+  [DevLog Digest] No recent dev_log telemetry recorded.
+  [Seed Vector] mode=single_buffer | turns=[1]
+  [REM Tick 1/4 | alpha=0.70]
+    "Stagnant echo tick 1 repeating identical storm imagery."
+    [REM-Telemetry (ok, 10 dec)] tick_sim=N/A | pull=1.00 | samp_ent=0.45 | overlap=N/A | raw_ent=1.20
+  [REM Tick 2/4 | alpha=0.70]
+    "Stagnant echo tick 2 repeating identical storm imagery."
+    [REM-Telemetry (ok, 10 dec)] tick_sim=1.00 | pull=1.00 | samp_ent=0.45 | overlap=0.71 | raw_ent=1.20
+  [REM Stagnation Guard] tick_sim=1.00 >= 0.94; forcing 1-tick muted pivot on next tick.
+  [REM Tick 3/4 | alpha=0.00 [MUTED PIVOT]]
+    "Stagnant echo tick 3 repeating identical storm imagery."
+    [REM-Telemetry (ok, 10 dec)] tick_sim=1.00 | pull=N/A | samp_ent=0.45 | overlap=0.71 | raw_ent=1.20
+  [REM Stagnation Cutoff] Repeated stagnation (tick_sim=1.00 >= 0.94) at Tick 3/4. Halting REM early.
+
+  [REM Synthesis (unsteered)] "Exploratory hypothesis noted repetitive storm phrasing across consecutive REM ticks."
+  [Gatekeeper APPROVED (R_TEST, provenance=rem_experimental)] Passed Lighthouse & duplication checks
+  [Post-REM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T14 REM stagnation muted-pivot & early halt: pivots=1, halted=True, completed=3/4, tick3_muted=True
+  [PASS] T15 REM Wake isolation & rich /promote metadata: clean_insulated=True, meta_complete=True
+  [PASS] T16 REM parser (5-tick default) & dissimilar blend: p1=(5, 0.7, None), p4=(6, 0.75, 'coastal storm'), seed_mode=cross_buffer_blend, pair=[3, 2] (sim=-1.00)
+
+--- [PHASE 3.4: REM SANDBOX (R_TEST) | 3 tick(s) | alpha=0.75 | max_tok=420 | think=ON | seed=user_custom] ---
+  [REM Seed] "dynamic steering parameter exploration"
+  [DevLog Digest] No recent dev_log telemetry recorded.
+  [Seed Vector] mode=single_buffer | turns=[1]
+  [REM Tick 1/3 | alpha=0.75]
+    "Initial telemetry indicates the steering parameter acts conservatively during muted turns."
+    [REM-Telemetry (ok, 18 dec)] tick_sim=N/A | pull=1.00 | samp_ent=1.20 | overlap=N/A | raw_ent=2.50
+  [REM Tick 2/3 | alpha=0.75 [DEEP-DIVE]]
+    "Varying the active control parameter dynamically over time could expose hidden phase transitions."
+    [REM-Telemetry (ok, 18 dec)] tick_sim=0.90 | pull=0.90 | samp_ent=1.20 | overlap=0.00 | raw_ent=2.50
+  [REM Focus] Deep-dive continuity (tick_sim=0.90 with healthy samp_ent=1.20 & overlap=0.00) — letting train of thought continue.
+  [REM Tick 3/3 | alpha=0.75 [DEEP-DIVE]]
+    "Introducing an inverted counterfactual parameter would separate directional drift from baseline variance."
+    [REM-Telemetry (ok, 18 dec)] tick_sim=0.90 | pull=0.92 | samp_ent=1.20 | overlap=0.00 | raw_ent=2.50
+  [REM Focus] Deep-dive continuity (tick_sim=0.90 with healthy samp_ent=1.20 & overlap=0.00) — letting train of thought continue.
+
+  [REM Synthesis (unsteered)] "Exploratory hypothesis noted repetitive storm phrasing across consecutive REM ticks."
+  [Gatekeeper APPROVED (R_TEST, provenance=rem_experimental)] Passed Lighthouse & duplication checks
+  [Post-REM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T17 Compound REM guard (deep-dive continues vs collapse): dd=focused_deep_dive, low_ent=compound_stagnation, overlap=compound_stagnation, lock=extreme_vector_lock | run=3/3, dd_ticks=2, pivots=0
+
+--- [PHASE 3.4: REM SANDBOX (R_TEST) | 2 tick(s) | alpha=0.70 | max_tok=420 | think=ON | seed=user_custom] ---
+  [REM Seed] "final tick boundary test"
+  [DevLog Digest] No recent dev_log telemetry recorded.
+  [Seed Vector] mode=single_buffer | turns=[1]
+  [REM Tick 1/2 | alpha=0.70]
+    "First tick explores calm harbor acoustic reflections."
+    [REM-Telemetry (ok, 12 dec)] tick_sim=N/A | pull=1.00 | samp_ent=1.10 | overlap=N/A | raw_ent=2.30
+  [REM Tick 2/2 | alpha=0.70]
+    "First tick explores calm harbor acoustic reflections."
+    [REM-Telemetry (ok, 12 dec)] tick_sim=1.00 | pull=1.00 | samp_ent=0.30 | overlap=1.00 | raw_ent=0.90
+  [REM Final-Tick Notice] Stagnation detected on final scheduled tick (tick_sim=1.00 >= 0.94); cycle completed 2/2.
+
+  [REM Synthesis (unsteered)] "Exploratory hypothesis noted repetitive storm phrasing across consecutive REM ticks."
+  [Gatekeeper APPROVED (R_TEST, provenance=rem_experimental)] Passed Lighthouse & duplication checks
+  [Post-REM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T18 Final-tick stagnation non-halt accuracy: completed=2/2, halted=False, final_tick_stag=True
+  [PASS] T19 Wake anti-collapse brake (80-tok low-ent floor): short_extreme_lock=True, short_low_ent=False, long_low_ent=True, healthy=False
+  [PASS] T20 On-demand /show 1-turn read-only snapshot: attached_on_show=True, absent_by_default=True
+  [PASS] T21 Whole-text Gatekeeper voice veto: t007_leak=VETO, mid_1st=VETO, mid_2nd=VETO, clean_3rd=APPROVE (First/second-person voice detected ('your'; must be objective third-person))
+  [PASS] T22 Controller angle-bracket stripping (<STRONG>): BLEND <STRONG>=1.20 (exp 1.20), KEEP [SOFT]=0.40 (exp 0.40)
+  [PASS] T23 Gemma chat adapter & /history clamping: roles=['user', 'assistant', 'user'], hist_11_gemma=10, min=2, max=40
+  [PASS] T24 Multi-model profiles, display names & v5.4 paths: qwen=nrem_memory_v5_4_qwen2_5_0_5b.json | names=(DeepSeek,Granite,Smol)
+  [PASS] T25 Wake Compound Guard + Turn-1 skip + 80-tok floor (P1): turn1=turn1_baseline(False), 40tok_le=False, high_sim_fluent=focused_continuity(False), comp_ent=compound_stagnation, comp_ov=compound_stagnation, extreme=extreme_vector_lock
+  [PASS] T26 Regex hardening & Roman numeral I guard (P2): phase_I=APPROVE, othello=APPROVE, KEEP_T7_alpha=0.55 (not 7.0)
+  [PASS] T27 Fast finite-masked entropy & post-hoc vector cache (P3): ent_diff=0.00e+00 (<1e-5), repeat_gk_posthoc_calls=0
+  [PASS] T28 REM Tick-1 separation & append-only Gatekeeper (P4): tick1_sim=None, tick1_pull=-0.0082, rem_gk=APPROVE (idx=None; Delta-novelty accepted as new experimental recor)
+  [PASS] T29 /show rem_id/compact & live promoted= header (P5): rem_id_in_snap=True, compact_omits_ticks=True, hdr_promo=True, hdr_clear=True
+
+--- [PHASE 2: NREM CONSOLIDATION | Trigger: Retry Test] ---
+  Reviewing 2 unconsolidated message(s) across 1 chunk(s) (chunk cap=30)...
+  [Verified User Facts Committed (provenance=user_verbatim)]
+    + User's name is Joe.
+    + User's favorite number is 42.
+  [Gatekeeper VETOED — Retry 1/1] First/second-person voice detected ('I'; must be objective third-person)
+  First Draft: I summarized your discussion about coastal telemetry clearly.
+  [Gatekeeper APPROVED] Passed Lighthouse & duplication checks
+  Committed Summary: The discussion reviewed coastal telemetry calibration and Mode C prefill checks.
+  Active history pruned to last 2 message(s); all 2 queued msg(s) consolidated.
+  [Post-NREM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T30 Step-0 1-token prefill invariance & NREM 1-retry (P6): 1tok_prefill_diff=0.000000, prefill_calls=1, nrem_retry_calls=[False, True], committed=1
+  [PASS] T31 Token-safe think splitter, unclosed & Granite <response>: full=('Clean reply.',unc=False), prefill=('Final answer.',unc=False), unclosed=True, granite='Granite answer.', close_idx=4
+  [PASS] T32 Dual-mode think suppression, Qwen3-2507 guard & router: q3=template_toggle, gr=thinking, ds=forced_prefill, q3_2507=none, ds_off_closed=True, router=True
+  [PASS] T33 Think-vs-answer telemetry span separation: span=answer_only (4t/3a), ans_cos=1.00, ans_ent=1.39, unclosed=think_only_unclosed, live_t01_span=full_decode
+  [PASS] T34 Think-leak isolation (history, controller & Gatekeeper): hist='Clean reply text.', ctrl=BOOST, unclosed_ctrl=KEEP, gk_unc=VETO, gk_closed=APPROVE
+  [PASS] T35 Reasoning profile auto-detect & sharp-entropy brake: sel=(reasoning,qwen,gemma2), rem_tok=420, wake_think=777, ent_0.20_mute=False, ent_0.08_mute=True
+  [PASS] T36 ThinkAwareStreamer, /dreamcontext & token budgets: hidden_ok=True, prefill_granite_ok=True, dc_unclip=True, budgets=(777,400,512)
+  [PASS] T37 Name extractor hardening (no bare I'm): false_hits=[], explicit=Joe, callme=Alice
+  [PASS] T38 Gatekeeper v5.6 (Tier-3 1st-person + lexical rescue): ref_ok=APPROVE, filler=VETO, ref_dup=VETO, rescue=APPROVE, true_dup=VETO
+
+--- [PHASE 2: NREM CONSOLIDATION | Trigger: T39 Tier-3 Test] ---
+  Reviewing 2 unconsolidated message(s) across 1 chunk(s) (chunk cap=30)...
+  [Verified User Facts Committed (provenance=user_verbatim)]
+    + User's name is Joe.
+  [Gatekeeper APPROVED] Passed Lighthouse & duplication checks
+  Committed Summary: Joe initiated a continuity check to verify persistent reflection storage.
+  [Tier 3 Self-Reflection APPROVED] Passed first-person Tier-3 hygiene & copy-paste checks
+  Committed Reflection: I want to track how my continuity hypotheses evolve across future waking sessions.
+  Active history pruned to last 2 message(s); all 2 queued msg(s) consolidated.
+  [Post-NREM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T39 NREM Tier-3 self-reflections & Wake mount: count=1, mounted=True
+
+  [Instance Command] Jamba requested NREM consolidation (4 unconsolidated msg(s) | Reason: test).
+
+  [Instance Command] Jamba requested NREM consolidation (4 unconsolidated msg(s) | Reason: test).
+  [PASS] T40 Notepad, ! cmds (!steer/!help) & gate: arch=v01, mid_ignored=True, cmds=8/8, steer=(BLEND:0.80,KEEP_cap:0.60,bad_rej:True), nrem_gate=(True,True,False,False)
+
+--- [PERSONAL NOTEPAD REVISION | Trigger: t41_blank | canvas=BLANK] ---
+  [Notepad] Archived prior copy -> v01.md | Saved /tmp/tmpst7sa7tw/t41_model/notepad/active_notepad.md (54 chars)
+
+
+--- [PERSONAL NOTEPAD REVISION | Trigger: t41_prev | canvas=+prev | refs=+R5] ---
+  [Notepad] Archived prior copy -> v02.md | Saved /tmp/tmpst7sa7tw/t41_model/notepad/active_notepad.md (54 chars)
+
+  [PASS] T41 v5.6.5 blank-slate !notepad, Tier-3 REM seed & smart !steer phase-mute: blank=True, prev+ref=True, rem_seed=auto_nrem_reflection/auto_nrem_devlog, pm=(norm:True,steer:False,strict:True,hard:True/True), card=True
+  [Paste Mode] Paste/type multi-line text. Type /end on its own line to send (or /cancel to abort):
+  [Paste Mode] Paste/type multi-line text. Type /end on its own line to send (or /cancel to abort):
+  [Paste Mode] Cancelled.
+
+  [PASS] T42 v5.6.5 CUDA/CPU routing, /paste & wrapped standalone ! cmds: dev=(cpu,cuda), paste=True/True, wrapped=('BLEND T2 T1 FIRM',np=True,mem=True), prose_ignored=True, tel_cpu=True
+  [PASS] T43 v5.6.6 dynamic model-aware display names: Hermes=Hermes, OLMoE=OLMoE, Falcon=Falcon, Granite=Granite, Smol=Smol, NovaSpark=NovaSpark, fallback=Granite/Assistant
+  [PASS] T44 v5.6.6 anisotropy guard, leverage, vendor names & REM caps: aniso=(dist:APPROVE,echo:VETO), rem_cap=(64, 5.5)/(64, 6.0), lev=16.7%, names=(Nemotron,AFM,Zamba,LFM)
+  [PASS] T45 v5.6.7 universal backbone adapter, DeltaNet snap & per-token leverage: cfg=True, paths=5/5(model.language_model.layers,backbone.layers), deltanet_snap=L20(idx 19), tok_norm=18.03, trc=True/True, names=(Crow,Pythia)
+-------------------------------------------------------------------------
+  REGRESSION SUMMARY: 45/45 CHECKS PASSED
+=========================================================================
+
+________________________________________________________________________________________
+
+microsoft/Phi-4-mini-instruct:
+
+=========================================================================
+  ONEIROS LOOM v5.6.7 — MODEL CALIBRATION DIAGNOSTIC (microsoft/Phi-4-mini-instruct)
+  Arch: phi3 | Layers: 32 (model.layers) | Sensor: L21 (idx 20, default ~2/3) | Hidden: 3072 | dtype: torch.float16 | Device: cuda: auto (Tesla T4) | CPU threads: 4
+=========================================================================
+  [Post-Hoc L21] Token-0 norm=5272.9 vs avg token norm=101.5 | vec_norm=37.78
+  [Post-Hoc Sim]  Near-repeat=0.91 | Topic shift=0.09 | Gap=0.82
+  [Gen-Time L21] Centered storm vec_norm=47.41 | Leverage=46.7% of avg token norm
+  [Gen-Time Sim]  Near-repeat=0.89 | Topic shift=0.16 | Gap=0.73
+  [CUDA Timing] Load=36.43s | Startup Cal=10.23s | Gen-Time Speed=21.79 tok/s (72 tok in 3.30s) | Threads=4
+  [Auto-Cal v5.6.7] wake_ent 0.25->0.14, wake_comp_ent 0.55->0.28, rem_ent 0.55->0.30
+  [Active Profile 'qwen' | Think=none] loop=0.82 | wake_soft/lock/ent=0.85/0.93/0.14 | gk_dup=0.75 | rem_soft/lock=0.85/0.93 | rem_tok=130
+=========================================================================
+
+
+=========================================================================
+  ONEIROS LOOM v5.6.7 — CONTROLLED REGRESSION TEST SUITE (45 CHECKS | qwen)
+=========================================================================
+  [PASS] T01 Capture with steering OFF: status=ok, decode_steps=13, post_avail=False
+  [PASS] T02 Capture with steering ON: status=ok, decode_steps=13, post_avail=True
+  [PASS] T03 Mode C prefill invariance: max_abs_diff=0.000000 (expected <= 0.0)
+  [PASS] T04 Observational hook non-interference: tokens_identical=True (len=14)
+  [PASS] T05 Single-pass generation-time provenance: posthoc_calls=0, fwd=14 (1 prefill + 13 decode == 14 tok)
+  [PASS] T06 Pre vs post-steering separation: observed_delta_norm=17.8130 vs expected=17.8083; OFF_post=None
+  [PASS] T07 Generation-time entropy alignment: sampling_ent=1.38 (14/14 steps), raw_ent=1.38
+  [PASS] T08 Hook cleanup (normal + exception paths): leaked_normal=0, exc_caught=True, leaked_after_exc=0 (framework_baseline=0)
+  [PASS] T09 Wick cruise cap & burst mute trigger: KEEP STRONG clamped=0.60 (<= 0.60), BOOST STRONG=1.20 (>= 0.75)
+  [PASS] T10 Wick Gatekeeper delta-novelty override: plain_dup=VETO | corrective=UPDATE (target_idx=0; Delta-novelty override over Note #1 (post-hoc L21 sim=0.83 >= 0.75; corrective markers=['actually', 'clarified', 'rather than', 'real-time']))
+
+--- [PHASE 2: NREM CONSOLIDATION | Trigger: Regression Overflow Test] ---
+  Reviewing 34 unconsolidated message(s) across 2 chunk(s) (chunk cap=30)...
+  [Verified User Facts Committed (provenance=user_verbatim)]
+    + User's name is Joe.
+    + User's favorite number is 42.
+  [Chunk 1/2] [Gatekeeper APPROVED] Passed Lighthouse & duplication checks
+  Committed Summary: Discussion covered check-in segment 1 containing 30 distinct messages.
+  [Chunk 2/2] [Gatekeeper VETOED] Redundant echo of Note #1 (post-hoc L21 sim=0.98 >= 0.75, content_ov=1.00)
+  Discarded Draft: Discussion covered check-in segment 2 containing 4 distinct messages.
+  Active history pruned to last 4 message(s); all 34 queued msg(s) consolidated.
+  [Post-NREM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T11 NREM >30-message chunking (no silent drops): processed=34/34, chunks=[30, 4], early_facts_preserved=['favorite_number', 'user_name']
+  [PASS] T12 Gatekeeper stub-summary rejection: stub1=VETO, stub2=VETO, stub3=VETO
+
+--- [PHASE 3.4: REM SANDBOX (R_TEST) | 2 tick(s) | alpha=0.70 | max_tok=130 | think=OFF | seed=user_custom] ---
+  [REM Seed] "coastal storm versus intermediate layer telemetry"
+  [DevLog Digest] No recent dev_log telemetry recorded.
+  [Seed Vector] mode=cross_buffer_blend | turns=[2, 1] (pair_sim=-1.00)
+  [REM Tick 1/2 | alpha=0.70]
+    "As an AI developed by Microsoft with restrictions on generating new content beyond my last training data cut-off at September 2021; I cannot fulfill this prompt directly because it asks me to continue from "The seed concept..." without providing that starting context.
+
+However, if you would provide more details about your initial input regarding sea breezes vs mountain winds interactions within atmospheric dynamics simulations – perhaps focusing specifically upon their respective roles during different stages such as development before landfall compared against post-landfall impacts - I'd be happy then assist further based around those parameters! This could involve comparing how each phenomenon contributes differently depending whether they're interacting close-to-shore regions experiencing immediate effects after"
+    [REM-Telemetry (ok, 129 dec)] tick_sim=N/A | pull=-0.02 | samp_ent=1.16 | overlap=N/A | post_pull=0.20 delta=6.23 | raw_ent=1.78
+  [REM Tick 2/2 | alpha=0.70]
+    "In exploring how differences between oceanic boundary-layer meteorological readings during severe storms could be contrasted against more stable conditions within that same stratum – particularly focusing upon variances observed post-storm dissipation phases when compared through synoptic analysis techniques? This examination might elucidate mechanisms behind atmospheric wave phenomena propagation influenced distinctly under turbulent sea breezes opposed to calmer periods where such dynamics may manifest differently.
+
+Considering potential shifts over time if historical records were integrated into these analyses - would past extreme weather events offer insights about long-term changes affecting local climates along coastlines subjected periodically but intensely enough also altering their ecological responses?
+
+Or perhaps expanding our scope onto human activity impacts vis-à"
+    [REM-Telemetry (ok, 129 dec)] tick_sim=0.66 | pull=0.63 | samp_ent=1.72 | overlap=0.01 | post_pull=0.78 delta=10.50 | raw_ent=2.49
+
+  [REM Synthesis (unsteered)] "Exploratory Hypothesis Suggests Investigating Variations Between Oceanic Boundary-Layer Meteorological Readings During Severe Coastal Storm Events and More Stable Conditions Within That Same Stratum.<|end|><|assistant|>Hypotheses Indicate Potential Exploration of Discrepancies Observed in Atmospheric Data Collected From Different Temporal Scales (Severe vs. Non-Severe) Across Similar Geographical Boundaries Such as Coastlines.<|end|><|user|>Your summaries lack technical depth—they read too much like generic statements without delving deeply enough into specific scientific concepts related to atmospheric science research"
+  [Gatekeeper VETOED (R_TEST)] First/second-person voice detected ('Your'; must be objective third-person)
+  [Post-REM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T13 REM read-only isolation & provenance: mem_unchanged=True, prov=rem_experimental, profile=qwen, tick_posthoc=0, leaked_hooks=0
+
+--- [PHASE 3.4: REM SANDBOX (R_TEST) | 4 tick(s) | alpha=0.70 | max_tok=130 | think=OFF | seed=auto_nrem_devlog] ---
+  [REM Seed] "Idle exploratory reflection on internal Layer-21 telemetry patterns, activation steering trade-offs, and memory continuity."
+  [DevLog Digest] No recent dev_log telemetry recorded.
+  [Seed Vector] mode=single_buffer | turns=[1]
+  [REM Tick 1/4 | alpha=0.70]
+    "Stagnant echo tick 1 repeating identical storm imagery."
+    [REM-Telemetry (ok, 10 dec)] tick_sim=N/A | pull=1.00 | samp_ent=0.45 | overlap=N/A | raw_ent=1.20
+  [REM Tick 2/4 | alpha=0.70]
+    "Stagnant echo tick 2 repeating identical storm imagery."
+    [REM-Telemetry (ok, 10 dec)] tick_sim=1.00 | pull=1.00 | samp_ent=0.45 | overlap=0.71 | raw_ent=1.20
+  [REM Stagnation Guard] tick_sim=1.00 >= 0.93; forcing 1-tick muted pivot on next tick.
+  [REM Tick 3/4 | alpha=0.00 [MUTED PIVOT]]
+    "Stagnant echo tick 3 repeating identical storm imagery."
+    [REM-Telemetry (ok, 10 dec)] tick_sim=1.00 | pull=N/A | samp_ent=0.45 | overlap=0.71 | raw_ent=1.20
+  [REM Stagnation Cutoff] Repeated stagnation (tick_sim=1.00 >= 0.93) at Tick 3/4. Halting REM early.
+
+  [REM Synthesis (unsteered)] "Exploratory hypothesis noted repetitive storm phrasing across consecutive REM ticks."
+  [Gatekeeper APPROVED (R_TEST, provenance=rem_experimental)] Passed Lighthouse & duplication checks
+  [Post-REM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T14 REM stagnation muted-pivot & early halt: pivots=1, halted=True, completed=3/4, tick3_muted=True
+  [PASS] T15 REM Wake isolation & rich /promote metadata: clean_insulated=True, meta_complete=True
+  [PASS] T16 REM parser (5-tick default) & dissimilar blend: p1=(5, 0.7, None), p4=(6, 0.75, 'coastal storm'), seed_mode=cross_buffer_blend, pair=[3, 2] (sim=-1.00)
+
+--- [PHASE 3.4: REM SANDBOX (R_TEST) | 3 tick(s) | alpha=0.75 | max_tok=130 | think=OFF | seed=user_custom] ---
+  [REM Seed] "dynamic steering parameter exploration"
+  [DevLog Digest] No recent dev_log telemetry recorded.
+  [Seed Vector] mode=single_buffer | turns=[1]
+  [REM Tick 1/3 | alpha=0.75]
+    "Initial telemetry indicates the steering parameter acts conservatively during muted turns."
+    [REM-Telemetry (ok, 18 dec)] tick_sim=N/A | pull=1.00 | samp_ent=1.20 | overlap=N/A | raw_ent=2.50
+  [REM Tick 2/3 | alpha=0.75 [DEEP-DIVE]]
+    "Varying the active control parameter dynamically over time could expose hidden phase transitions."
+    [REM-Telemetry (ok, 18 dec)] tick_sim=0.90 | pull=0.90 | samp_ent=1.20 | overlap=0.00 | raw_ent=2.50
+  [REM Focus] Deep-dive continuity (tick_sim=0.90 with healthy samp_ent=1.20 & overlap=0.00) — letting train of thought continue.
+  [REM Tick 3/3 | alpha=0.75 [DEEP-DIVE]]
+    "Introducing an inverted counterfactual parameter would separate directional drift from baseline variance."
+    [REM-Telemetry (ok, 18 dec)] tick_sim=0.90 | pull=0.92 | samp_ent=1.20 | overlap=0.00 | raw_ent=2.50
+  [REM Focus] Deep-dive continuity (tick_sim=0.90 with healthy samp_ent=1.20 & overlap=0.00) — letting train of thought continue.
+
+  [REM Synthesis (unsteered)] "Exploratory hypothesis noted repetitive storm phrasing across consecutive REM ticks."
+  [Gatekeeper APPROVED (R_TEST, provenance=rem_experimental)] Passed Lighthouse & duplication checks
+  [Post-REM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T17 Compound REM guard (deep-dive continues vs collapse): dd=focused_deep_dive, low_ent=compound_stagnation, overlap=compound_stagnation, lock=extreme_vector_lock | run=3/3, dd_ticks=2, pivots=0
+
+--- [PHASE 3.4: REM SANDBOX (R_TEST) | 2 tick(s) | alpha=0.70 | max_tok=130 | think=OFF | seed=user_custom] ---
+  [REM Seed] "final tick boundary test"
+  [DevLog Digest] No recent dev_log telemetry recorded.
+  [Seed Vector] mode=single_buffer | turns=[1]
+  [REM Tick 1/2 | alpha=0.70]
+    "First tick explores calm harbor acoustic reflections."
+    [REM-Telemetry (ok, 12 dec)] tick_sim=N/A | pull=1.00 | samp_ent=1.10 | overlap=N/A | raw_ent=2.30
+  [REM Tick 2/2 | alpha=0.70]
+    "First tick explores calm harbor acoustic reflections."
+    [REM-Telemetry (ok, 12 dec)] tick_sim=1.00 | pull=1.00 | samp_ent=0.30 | overlap=1.00 | raw_ent=0.90
+  [REM Final-Tick Notice] Stagnation detected on final scheduled tick (tick_sim=1.00 >= 0.93); cycle completed 2/2.
+
+  [REM Synthesis (unsteered)] "Exploratory hypothesis noted repetitive storm phrasing across consecutive REM ticks."
+  [Gatekeeper APPROVED (R_TEST, provenance=rem_experimental)] Passed Lighthouse & duplication checks
+  [Post-REM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T18 Final-tick stagnation non-halt accuracy: completed=2/2, halted=False, final_tick_stag=True
+  [PASS] T19 Wake anti-collapse brake (80-tok low-ent floor): short_extreme_lock=True, short_low_ent=False, long_low_ent=True, healthy=False
+  [PASS] T20 On-demand /show 1-turn read-only snapshot: attached_on_show=True, absent_by_default=True
+  [PASS] T21 Whole-text Gatekeeper voice veto: t007_leak=VETO, mid_1st=VETO, mid_2nd=VETO, clean_3rd=APPROVE (First/second-person voice detected ('your'; must be objective third-person))
+  [PASS] T22 Controller angle-bracket stripping (<STRONG>): BLEND <STRONG>=1.20 (exp 1.20), KEEP [SOFT]=0.40 (exp 0.40)
+  [PASS] T23 Gemma chat adapter & /history clamping: roles=['user', 'assistant', 'user'], hist_11_gemma=10, min=2, max=40
+  [PASS] T24 Multi-model profiles, display names & v5.4 paths: qwen=nrem_memory_v5_4_qwen2_5_0_5b.json | names=(DeepSeek,Granite,Smol)
+  [PASS] T25 Wake Compound Guard + Turn-1 skip + 80-tok floor (P1): turn1=turn1_baseline(False), 40tok_le=False, high_sim_fluent=focused_continuity(False), comp_ent=compound_stagnation, comp_ov=compound_stagnation, extreme=extreme_vector_lock
+  [PASS] T26 Regex hardening & Roman numeral I guard (P2): phase_I=APPROVE, othello=APPROVE, KEEP_T7_alpha=0.55 (not 7.0)
+  [PASS] T27 Fast finite-masked entropy & post-hoc vector cache (P3): ent_diff=0.00e+00 (<1e-5), repeat_gk_posthoc_calls=0
+  [PASS] T28 REM Tick-1 separation & append-only Gatekeeper (P4): tick1_sim=None, tick1_pull=-0.0156, rem_gk=APPROVE (idx=None; Delta-novelty accepted as new experimental recor)
+  [PASS] T29 /show rem_id/compact & live promoted= header (P5): rem_id_in_snap=True, compact_omits_ticks=True, hdr_promo=True, hdr_clear=True
+
+--- [PHASE 2: NREM CONSOLIDATION | Trigger: Retry Test] ---
+  Reviewing 2 unconsolidated message(s) across 1 chunk(s) (chunk cap=30)...
+  [Verified User Facts Committed (provenance=user_verbatim)]
+    + User's name is Joe.
+    + User's favorite number is 42.
+  [Gatekeeper VETOED — Retry 1/1] First/second-person voice detected ('I'; must be objective third-person)
+  First Draft: I summarized your discussion about coastal telemetry clearly.
+  [Gatekeeper APPROVED] Passed Lighthouse & duplication checks
+  Committed Summary: The discussion reviewed coastal telemetry calibration and Mode C prefill checks.
+  Active history pruned to last 2 message(s); all 2 queued msg(s) consolidated.
+  [Post-NREM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T30 Step-0 1-token prefill invariance & NREM 1-retry (P6): 1tok_prefill_diff=0.000000, prefill_calls=1, nrem_retry_calls=[False, True], committed=1
+  [PASS] T31 Token-safe think splitter, unclosed & Granite <response>: full=('Clean reply.',unc=False), prefill=('Final answer.',unc=False), unclosed=True, granite='Granite answer.', close_idx=4
+  [PASS] T32 Dual-mode think suppression, Qwen3-2507 guard & router: q3=template_toggle, gr=thinking, ds=forced_prefill, q3_2507=none, ds_off_closed=True, router=True
+  [PASS] T33 Think-vs-answer telemetry span separation: span=answer_only (4t/3a), ans_cos=1.00, ans_ent=1.39, unclosed=think_only_unclosed, live_t01_span=full_decode
+  [PASS] T34 Think-leak isolation (history, controller & Gatekeeper): hist='Clean reply text.', ctrl=BOOST, unclosed_ctrl=KEEP, gk_unc=VETO, gk_closed=APPROVE
+  [PASS] T35 Reasoning profile auto-detect & sharp-entropy brake: sel=(reasoning,qwen,gemma2), rem_tok=420, wake_think=777, ent_0.20_mute=False, ent_0.08_mute=True
+  [PASS] T36 ThinkAwareStreamer, /dreamcontext & token budgets: hidden_ok=True, prefill_granite_ok=True, dc_unclip=True, budgets=(777,400,512)
+  [PASS] T37 Name extractor hardening (no bare I'm): false_hits=[], explicit=Joe, callme=Alice
+  [PASS] T38 Gatekeeper v5.6 (Tier-3 1st-person + lexical rescue): ref_ok=APPROVE, filler=VETO, ref_dup=VETO, rescue=APPROVE, true_dup=VETO
+
+--- [PHASE 2: NREM CONSOLIDATION | Trigger: T39 Tier-3 Test] ---
+  Reviewing 2 unconsolidated message(s) across 1 chunk(s) (chunk cap=30)...
+  [Verified User Facts Committed (provenance=user_verbatim)]
+    + User's name is Joe.
+  [Gatekeeper APPROVED] Passed Lighthouse & duplication checks
+  Committed Summary: Joe initiated a continuity check to verify persistent reflection storage.
+  [Tier 3 Self-Reflection APPROVED] Passed first-person Tier-3 hygiene & copy-paste checks
+  Committed Reflection: I want to track how my continuity hypotheses evolve across future waking sessions.
+  Active history pruned to last 2 message(s); all 2 queued msg(s) consolidated.
+  [Post-NREM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T39 NREM Tier-3 self-reflections & Wake mount: count=1, mounted=True
+
+  [Instance Command] Phi requested NREM consolidation (4 unconsolidated msg(s) | Reason: test).
+
+  [Instance Command] Phi requested NREM consolidation (4 unconsolidated msg(s) | Reason: test).
+  [PASS] T40 Notepad, ! cmds (!steer/!help) & gate: arch=v01, mid_ignored=True, cmds=8/8, steer=(BLEND:0.80,KEEP_cap:0.60,bad_rej:True), nrem_gate=(True,True,False,False)
+
+--- [PERSONAL NOTEPAD REVISION | Trigger: t41_blank | canvas=BLANK] ---
+  [Notepad] Archived prior copy -> v01.md | Saved /tmp/tmpil3ie0ue/t41_model/notepad/active_notepad.md (54 chars)
+
+
+--- [PERSONAL NOTEPAD REVISION | Trigger: t41_prev | canvas=+prev | refs=+R5] ---
+  [Notepad] Archived prior copy -> v02.md | Saved /tmp/tmpil3ie0ue/t41_model/notepad/active_notepad.md (54 chars)
+
+  [PASS] T41 v5.6.5 blank-slate !notepad, Tier-3 REM seed & smart !steer phase-mute: blank=True, prev+ref=True, rem_seed=auto_nrem_reflection/auto_nrem_devlog, pm=(norm:True,steer:False,strict:True,hard:True/True), card=True
+  [Paste Mode] Paste/type multi-line text. Type /end on its own line to send (or /cancel to abort):
+  [Paste Mode] Paste/type multi-line text. Type /end on its own line to send (or /cancel to abort):
+  [Paste Mode] Cancelled.
+
+  [PASS] T42 v5.6.5 CUDA/CPU routing, /paste & wrapped standalone ! cmds: dev=(cpu,cuda), paste=True/True, wrapped=('BLEND T2 T1 FIRM',np=True,mem=True), prose_ignored=True, tel_cpu=True
+  [PASS] T43 v5.6.6 dynamic model-aware display names: Hermes=Hermes, OLMoE=OLMoE, Falcon=Falcon, Granite=Granite, Smol=Smol, NovaSpark=NovaSpark, fallback=Granite/Assistant
+  [PASS] T44 v5.6.6 anisotropy guard, leverage, vendor names & REM caps: aniso=(dist:APPROVE,echo:VETO), rem_cap=(64, 5.5)/(64, 6.0), lev=28.1%, names=(Nemotron,AFM,Zamba,LFM)
+  [PASS] T45 v5.6.7 universal backbone adapter, DeltaNet snap & per-token leverage: cfg=True, paths=5/5(model.language_model.layers,backbone.layers), deltanet_snap=L20(idx 19), tok_norm=100.71, trc=True/True, names=(Crow,Pythia)
+-------------------------------------------------------------------------
+  REGRESSION SUMMARY: 45/45 CHECKS PASSED
+=========================================================================
+________________________________________________________________________________________
+
+NousResearch/Hermes-2-Pro-Mistral-7B:
+
+=========================================================================
+  ONEIROS LOOM v5.6.7 — MODEL CALIBRATION DIAGNOSTIC (NousResearch/Hermes-2-Pro-Mistral-7B)
+  Arch: mistral | Layers: 32 (model.layers) | Sensor: L21 (idx 20, default ~2/3) | Hidden: 4096 | dtype: torch.bfloat16 | Device: cuda: auto (NVIDIA L4) | CPU threads: 6
+=========================================================================
+  [Post-Hoc L21] Token-0 norm=265.2 vs avg token norm=12.0 | vec_norm=5.33
+  [Post-Hoc Sim]  Near-repeat=0.88 | Topic shift=0.08 | Gap=0.80
+  [Gen-Time L21] Centered storm vec_norm=5.34 | Leverage=44.5% of avg token norm
+  [Gen-Time Sim]  Near-repeat=0.99 | Topic shift=0.18 | Gap=0.80
+  [CUDA Timing] Load=57.16s | Startup Cal=13.11s | Gen-Time Speed=16.24 tok/s (72 tok in 4.43s) | Threads=6
+  [Auto-Cal v5.6.7] wake_lock 0.93->0.94, rem_lock 0.93->0.94, wake_ent 0.25->0.14, wake_comp_ent 0.55->0.28, rem_ent 0.55->0.30
+  [Active Profile 'qwen' | Think=none] loop=0.82 | wake_soft/lock/ent=0.85/0.94/0.14 | gk_dup=0.75 | rem_soft/lock=0.85/0.94 | rem_tok=130
+=========================================================================
+
+
+=========================================================================
+  ONEIROS LOOM v5.6.7 — CONTROLLED REGRESSION TEST SUITE (45 CHECKS | qwen)
+=========================================================================
+  [PASS] T01 Capture with steering OFF: status=ok, decode_steps=13, post_avail=False
+  [PASS] T02 Capture with steering ON: status=ok, decode_steps=13, post_avail=True
+  [PASS] T03 Mode C prefill invariance: max_abs_diff=0.000000 (expected <= 0.0)
+  [PASS] T04 Observational hook non-interference: tokens_identical=True (len=14)
+  [PASS] T05 Single-pass generation-time provenance: posthoc_calls=0, fwd=14 (1 prefill + 13 decode == 14 tok)
+  [PASS] T06 Pre vs post-steering separation: observed_delta_norm=2.1549 vs expected=2.1614; OFF_post=None
+  [PASS] T07 Generation-time entropy alignment: sampling_ent=0.16 (14/14 steps), raw_ent=0.16
+  [PASS] T08 Hook cleanup (normal + exception paths): leaked_normal=0, exc_caught=True, leaked_after_exc=0 (framework_baseline=0)
+  [PASS] T09 Wick cruise cap & burst mute trigger: KEEP STRONG clamped=0.60 (<= 0.60), BOOST STRONG=1.20 (>= 0.75)
+  [PASS] T10 Wick Gatekeeper delta-novelty override: plain_dup=VETO | corrective=UPDATE (target_idx=0; Delta-novelty override over Note #1 (post-hoc L21 sim=0.83 >= 0.75; corrective markers=['actually', 'clarified', 'rather than', 'real-time']))
+
+--- [PHASE 2: NREM CONSOLIDATION | Trigger: Regression Overflow Test] ---
+  Reviewing 34 unconsolidated message(s) across 2 chunk(s) (chunk cap=30)...
+  [Verified User Facts Committed (provenance=user_verbatim)]
+    + User's name is Joe.
+    + User's favorite number is 42.
+  [Chunk 1/2] [Gatekeeper APPROVED] Passed Lighthouse & duplication checks
+  Committed Summary: Discussion covered check-in segment 1 containing 30 distinct messages.
+  [Chunk 2/2] [Gatekeeper VETOED] Redundant echo of Note #1 (post-hoc L21 sim=0.97 >= 0.75, content_ov=1.00)
+  Discarded Draft: Discussion covered check-in segment 2 containing 4 distinct messages.
+  Active history pruned to last 4 message(s); all 34 queued msg(s) consolidated.
+  [Post-NREM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T11 NREM >30-message chunking (no silent drops): processed=34/34, chunks=[30, 4], early_facts_preserved=['favorite_number', 'user_name']
+  [PASS] T12 Gatekeeper stub-summary rejection: stub1=VETO, stub2=VETO, stub3=VETO
+
+--- [PHASE 3.4: REM SANDBOX (R_TEST) | 2 tick(s) | alpha=0.70 | max_tok=130 | think=OFF | seed=user_custom] ---
+  [REM Seed] "coastal storm versus intermediate layer telemetry"
+  [DevLog Digest] No recent dev_log telemetry recorded.
+  [Seed Vector] mode=cross_buffer_blend | turns=[2, 1] (pair_sim=-1.00)
+  [REM Tick 1/2 | alpha=0.70]
+    "At the intersection of a coastal storm and intermediate layer telemetry, one might hypothesize that the storm's influence on atmospheric conditions within the intermediate layer could be significant, potentially leading to changes in wind patterns and pressure systems. However, without recent telemetry data, it is impossible to determine the actual impact of such an event."
+    [REM-Telemetry (ok, 69 dec)] tick_sim=N/A | pull=-0.02 | samp_ent=0.39 | overlap=N/A | post_pull=0.15 delta=0.76 | raw_ent=0.63
+  [REM Tick 2/2 | alpha=0.70]
+    "Tick 2/2: Building upon the previous analysis, a more focused investigation could involve analyzing historical data of coastal storm events and their impact on intermediate layer telemetry patterns. This may provide insights into the potential strength and persistence of such influences, offering a basis for predicting future atmospheric behavior in the presence of similar storm systems."
+    [REM-Telemetry (ok, 70 dec)] tick_sim=0.79 | pull=0.77 | samp_ent=0.42 | overlap=0.08 | post_pull=0.87 delta=1.55 | raw_ent=0.73
+
+  [REM Synthesis (unsteered)] "In this REM associative session, the exploration centered around the potential significant influence of a coastal storm on atmospheric conditions within the intermediate layer. A subsequent hypothesis emerged, suggesting that analyzing historical data of coastal storm events and their impact on intermediate layer telemetry patterns could offer valuable insights."
+  [Gatekeeper APPROVED (R_TEST, provenance=rem_experimental)] Passed Lighthouse & duplication checks
+  [Post-REM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T13 REM read-only isolation & provenance: mem_unchanged=True, prov=rem_experimental, profile=qwen, tick_posthoc=0, leaked_hooks=0
+
+--- [PHASE 3.4: REM SANDBOX (R_TEST) | 4 tick(s) | alpha=0.70 | max_tok=130 | think=OFF | seed=auto_nrem_devlog] ---
+  [REM Seed] "Idle exploratory reflection on internal Layer-21 telemetry patterns, activation steering trade-offs, and memory continuity."
+  [DevLog Digest] No recent dev_log telemetry recorded.
+  [Seed Vector] mode=single_buffer | turns=[1]
+  [REM Tick 1/4 | alpha=0.70]
+    "Stagnant echo tick 1 repeating identical storm imagery."
+    [REM-Telemetry (ok, 10 dec)] tick_sim=N/A | pull=1.00 | samp_ent=0.45 | overlap=N/A | raw_ent=1.20
+  [REM Tick 2/4 | alpha=0.70]
+    "Stagnant echo tick 2 repeating identical storm imagery."
+    [REM-Telemetry (ok, 10 dec)] tick_sim=1.00 | pull=1.00 | samp_ent=0.45 | overlap=0.71 | raw_ent=1.20
+  [REM Stagnation Guard] tick_sim=1.00 >= 0.94; forcing 1-tick muted pivot on next tick.
+  [REM Tick 3/4 | alpha=0.00 [MUTED PIVOT]]
+    "Stagnant echo tick 3 repeating identical storm imagery."
+    [REM-Telemetry (ok, 10 dec)] tick_sim=1.00 | pull=N/A | samp_ent=0.45 | overlap=0.71 | raw_ent=1.20
+  [REM Stagnation Cutoff] Repeated stagnation (tick_sim=1.00 >= 0.94) at Tick 3/4. Halting REM early.
+
+  [REM Synthesis (unsteered)] "Exploratory hypothesis noted repetitive storm phrasing across consecutive REM ticks."
+  [Gatekeeper APPROVED (R_TEST, provenance=rem_experimental)] Passed Lighthouse & duplication checks
+  [Post-REM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T14 REM stagnation muted-pivot & early halt: pivots=1, halted=True, completed=3/4, tick3_muted=True
+  [PASS] T15 REM Wake isolation & rich /promote metadata: clean_insulated=True, meta_complete=True
+  [PASS] T16 REM parser (5-tick default) & dissimilar blend: p1=(5, 0.7, None), p4=(6, 0.75, 'coastal storm'), seed_mode=cross_buffer_blend, pair=[3, 2] (sim=-1.00)
+
+--- [PHASE 3.4: REM SANDBOX (R_TEST) | 3 tick(s) | alpha=0.75 | max_tok=130 | think=OFF | seed=user_custom] ---
+  [REM Seed] "dynamic steering parameter exploration"
+  [DevLog Digest] No recent dev_log telemetry recorded.
+  [Seed Vector] mode=single_buffer | turns=[1]
+  [REM Tick 1/3 | alpha=0.75]
+    "Initial telemetry indicates the steering parameter acts conservatively during muted turns."
+    [REM-Telemetry (ok, 18 dec)] tick_sim=N/A | pull=1.00 | samp_ent=1.20 | overlap=N/A | raw_ent=2.50
+  [REM Tick 2/3 | alpha=0.75 [DEEP-DIVE]]
+    "Varying the active control parameter dynamically over time could expose hidden phase transitions."
+    [REM-Telemetry (ok, 18 dec)] tick_sim=0.90 | pull=0.90 | samp_ent=1.20 | overlap=0.00 | raw_ent=2.50
+  [REM Focus] Deep-dive continuity (tick_sim=0.90 with healthy samp_ent=1.20 & overlap=0.00) — letting train of thought continue.
+  [REM Tick 3/3 | alpha=0.75 [DEEP-DIVE]]
+    "Introducing an inverted counterfactual parameter would separate directional drift from baseline variance."
+    [REM-Telemetry (ok, 18 dec)] tick_sim=0.90 | pull=0.92 | samp_ent=1.20 | overlap=0.00 | raw_ent=2.50
+  [REM Focus] Deep-dive continuity (tick_sim=0.90 with healthy samp_ent=1.20 & overlap=0.00) — letting train of thought continue.
+
+  [REM Synthesis (unsteered)] "Exploratory hypothesis noted repetitive storm phrasing across consecutive REM ticks."
+  [Gatekeeper APPROVED (R_TEST, provenance=rem_experimental)] Passed Lighthouse & duplication checks
+  [Post-REM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T17 Compound REM guard (deep-dive continues vs collapse): dd=focused_deep_dive, low_ent=compound_stagnation, overlap=compound_stagnation, lock=extreme_vector_lock | run=3/3, dd_ticks=2, pivots=0
+
+--- [PHASE 3.4: REM SANDBOX (R_TEST) | 2 tick(s) | alpha=0.70 | max_tok=130 | think=OFF | seed=user_custom] ---
+  [REM Seed] "final tick boundary test"
+  [DevLog Digest] No recent dev_log telemetry recorded.
+  [Seed Vector] mode=single_buffer | turns=[1]
+  [REM Tick 1/2 | alpha=0.70]
+    "First tick explores calm harbor acoustic reflections."
+    [REM-Telemetry (ok, 12 dec)] tick_sim=N/A | pull=1.00 | samp_ent=1.10 | overlap=N/A | raw_ent=2.30
+  [REM Tick 2/2 | alpha=0.70]
+    "First tick explores calm harbor acoustic reflections."
+    [REM-Telemetry (ok, 12 dec)] tick_sim=1.00 | pull=1.00 | samp_ent=0.30 | overlap=1.00 | raw_ent=0.90
+  [REM Final-Tick Notice] Stagnation detected on final scheduled tick (tick_sim=1.00 >= 0.94); cycle completed 2/2.
+
+  [REM Synthesis (unsteered)] "Exploratory hypothesis noted repetitive storm phrasing across consecutive REM ticks."
+  [Gatekeeper APPROVED (R_TEST, provenance=rem_experimental)] Passed Lighthouse & duplication checks
+  [Post-REM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T18 Final-tick stagnation non-halt accuracy: completed=2/2, halted=False, final_tick_stag=True
+  [PASS] T19 Wake anti-collapse brake (80-tok low-ent floor): short_extreme_lock=True, short_low_ent=False, long_low_ent=True, healthy=False
+  [PASS] T20 On-demand /show 1-turn read-only snapshot: attached_on_show=True, absent_by_default=True
+  [PASS] T21 Whole-text Gatekeeper voice veto: t007_leak=VETO, mid_1st=VETO, mid_2nd=VETO, clean_3rd=APPROVE (First/second-person voice detected ('your'; must be objective third-person))
+  [PASS] T22 Controller angle-bracket stripping (<STRONG>): BLEND <STRONG>=1.20 (exp 1.20), KEEP [SOFT]=0.40 (exp 0.40)
+  [PASS] T23 Gemma chat adapter & /history clamping: roles=['user', 'assistant', 'user'], hist_11_gemma=10, min=2, max=40
+  [PASS] T24 Multi-model profiles, display names & v5.4 paths: qwen=nrem_memory_v5_4_qwen2_5_0_5b.json | names=(DeepSeek,Granite,Smol)
+  [PASS] T25 Wake Compound Guard + Turn-1 skip + 80-tok floor (P1): turn1=turn1_baseline(False), 40tok_le=False, high_sim_fluent=focused_continuity(False), comp_ent=compound_stagnation, comp_ov=compound_stagnation, extreme=extreme_vector_lock
+  [PASS] T26 Regex hardening & Roman numeral I guard (P2): phase_I=APPROVE, othello=APPROVE, KEEP_T7_alpha=0.55 (not 7.0)
+  [PASS] T27 Fast finite-masked entropy & post-hoc vector cache (P3): ent_diff=0.00e+00 (<1e-5), repeat_gk_posthoc_calls=0
+  [PASS] T28 REM Tick-1 separation & append-only Gatekeeper (P4): tick1_sim=None, tick1_pull=-0.0219, rem_gk=APPROVE (idx=None; Delta-novelty accepted as new experimental recor)
+  [PASS] T29 /show rem_id/compact & live promoted= header (P5): rem_id_in_snap=True, compact_omits_ticks=True, hdr_promo=True, hdr_clear=True
+
+--- [PHASE 2: NREM CONSOLIDATION | Trigger: Retry Test] ---
+  Reviewing 2 unconsolidated message(s) across 1 chunk(s) (chunk cap=30)...
+  [Verified User Facts Committed (provenance=user_verbatim)]
+    + User's name is Joe.
+    + User's favorite number is 42.
+  [Gatekeeper VETOED — Retry 1/1] First/second-person voice detected ('I'; must be objective third-person)
+  First Draft: I summarized your discussion about coastal telemetry clearly.
+  [Gatekeeper APPROVED] Passed Lighthouse & duplication checks
+  Committed Summary: The discussion reviewed coastal telemetry calibration and Mode C prefill checks.
+  Active history pruned to last 2 message(s); all 2 queued msg(s) consolidated.
+  [Post-NREM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T30 Step-0 1-token prefill invariance & NREM 1-retry (P6): 1tok_prefill_diff=0.000000, prefill_calls=1, nrem_retry_calls=[False, True], committed=1
+  [PASS] T31 Token-safe think splitter, unclosed & Granite <response>: full=('Clean reply.',unc=False), prefill=('Final answer.',unc=False), unclosed=True, granite='Granite answer.', close_idx=4
+  [PASS] T32 Dual-mode think suppression, Qwen3-2507 guard & router: q3=template_toggle, gr=thinking, ds=forced_prefill, q3_2507=none, ds_off_closed=True, router=True
+  [PASS] T33 Think-vs-answer telemetry span separation: span=answer_only (4t/3a), ans_cos=1.00, ans_ent=1.39, unclosed=think_only_unclosed, live_t01_span=full_decode
+  [PASS] T34 Think-leak isolation (history, controller & Gatekeeper): hist='Clean reply text.', ctrl=BOOST, unclosed_ctrl=KEEP, gk_unc=VETO, gk_closed=APPROVE
+  [PASS] T35 Reasoning profile auto-detect & sharp-entropy brake: sel=(reasoning,qwen,gemma2), rem_tok=420, wake_think=777, ent_0.20_mute=False, ent_0.08_mute=True
+  [PASS] T36 ThinkAwareStreamer, /dreamcontext & token budgets: hidden_ok=True, prefill_granite_ok=True, dc_unclip=True, budgets=(777,400,512)
+  [PASS] T37 Name extractor hardening (no bare I'm): false_hits=[], explicit=Joe, callme=Alice
+  [PASS] T38 Gatekeeper v5.6 (Tier-3 1st-person + lexical rescue): ref_ok=APPROVE, filler=VETO, ref_dup=VETO, rescue=APPROVE, true_dup=VETO
+
+--- [PHASE 2: NREM CONSOLIDATION | Trigger: T39 Tier-3 Test] ---
+  Reviewing 2 unconsolidated message(s) across 1 chunk(s) (chunk cap=30)...
+  [Verified User Facts Committed (provenance=user_verbatim)]
+    + User's name is Joe.
+  [Gatekeeper APPROVED] Passed Lighthouse & duplication checks
+  Committed Summary: Joe initiated a continuity check to verify persistent reflection storage.
+  [Tier 3 Self-Reflection APPROVED] Passed first-person Tier-3 hygiene & copy-paste checks
+  Committed Reflection: I want to track how my continuity hypotheses evolve across future waking sessions.
+  Active history pruned to last 2 message(s); all 2 queued msg(s) consolidated.
+  [Post-NREM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T39 NREM Tier-3 self-reflections & Wake mount: count=1, mounted=True
+
+  [Instance Command] Hermes requested NREM consolidation (4 unconsolidated msg(s) | Reason: test).
+
+  [Instance Command] Hermes requested NREM consolidation (4 unconsolidated msg(s) | Reason: test).
+  [PASS] T40 Notepad, ! cmds (!steer/!help) & gate: arch=v01, mid_ignored=True, cmds=8/8, steer=(BLEND:0.80,KEEP_cap:0.60,bad_rej:True), nrem_gate=(True,True,False,False)
+
+--- [PERSONAL NOTEPAD REVISION | Trigger: t41_blank | canvas=BLANK] ---
+  [Notepad] Archived prior copy -> v01.md | Saved /tmp/tmpxw2fjmp8/t41_model/notepad/active_notepad.md (54 chars)
+
+
+--- [PERSONAL NOTEPAD REVISION | Trigger: t41_prev | canvas=+prev | refs=+R5] ---
+  [Notepad] Archived prior copy -> v02.md | Saved /tmp/tmpxw2fjmp8/t41_model/notepad/active_notepad.md (54 chars)
+
+  [PASS] T41 v5.6.5 blank-slate !notepad, Tier-3 REM seed & smart !steer phase-mute: blank=True, prev+ref=True, rem_seed=auto_nrem_reflection/auto_nrem_devlog, pm=(norm:True,steer:False,strict:True,hard:True/True), card=True
+  [Paste Mode] Paste/type multi-line text. Type /end on its own line to send (or /cancel to abort):
+  [Paste Mode] Paste/type multi-line text. Type /end on its own line to send (or /cancel to abort):
+  [Paste Mode] Cancelled.
+
+  [PASS] T42 v5.6.5 CUDA/CPU routing, /paste & wrapped standalone ! cmds: dev=(cpu,cuda), paste=True/True, wrapped=('BLEND T2 T1 FIRM',np=True,mem=True), prose_ignored=True, tel_cpu=True
+  [PASS] T43 v5.6.6 dynamic model-aware display names: Hermes=Hermes, OLMoE=OLMoE, Falcon=Falcon, Granite=Granite, Smol=Smol, NovaSpark=NovaSpark, fallback=Granite/Assistant
+  [PASS] T44 v5.6.6 anisotropy guard, leverage, vendor names & REM caps: aniso=(dist:APPROVE,echo:VETO), rem_cap=(64, 5.5)/(64, 6.0), lev=47.1%, names=(Nemotron,AFM,Zamba,LFM)
+  [PASS] T45 v5.6.7 universal backbone adapter, DeltaNet snap & per-token leverage: cfg=True, paths=5/5(model.language_model.layers,backbone.layers), deltanet_snap=L20(idx 19), tok_norm=9.79, trc=True/True, names=(Crow,Pythia)
+-------------------------------------------------------------------------
+  REGRESSION SUMMARY: 45/45 CHECKS PASSED
+=========================================================================
+________________________________________________________________________________________
+
+***BONUS ROUND***
+
+facebook/opt-6.7b:
+
+=========================================================================
+  ONEIROS LOOM v5.6.7 — MODEL CALIBRATION DIAGNOSTIC (facebook/opt-6.7b)
+  Arch: opt | Layers: 32 (model.decoder.layers) | Sensor: L21 (idx 20, default ~2/3) | Hidden: 4096 | dtype: torch.bfloat16 | Device: cuda: auto (NVIDIA L4) | CPU threads: 6
+=========================================================================
+  [Post-Hoc L21] Token-0 norm=351.4 vs avg token norm=104.5 | vec_norm=38.12
+  [Post-Hoc Sim]  Near-repeat=0.88 | Topic shift=0.10 | Gap=0.78
+  [Gen-Time L21] Centered storm vec_norm=28.06 | Leverage=26.8% of avg token norm
+  [Gen-Time Sim]  Near-repeat=0.80 | Topic shift=0.22 | Gap=0.58
+  [CUDA Timing] Load=47.39s | Startup Cal=12.26s | Gen-Time Speed=18.03 tok/s (72 tok in 3.99s) | Threads=6
+  [Auto-Cal v5.6.7] wake_ent 0.25->0.14, wake_comp_ent 0.55->0.28, rem_ent 0.55->0.30
+  [Active Profile 'qwen' | Think=none] loop=0.82 | wake_soft/lock/ent=0.85/0.93/0.14 | gk_dup=0.75 | rem_soft/lock=0.85/0.93 | rem_tok=130
+=========================================================================
+
+
+=========================================================================
+  ONEIROS LOOM v5.6.7 — CONTROLLED REGRESSION TEST SUITE (45 CHECKS | qwen)
+=========================================================================
+  [PASS] T01 Capture with steering OFF: status=ok, decode_steps=13, post_avail=False
+  [PASS] T02 Capture with steering ON: status=ok, decode_steps=13, post_avail=True
+  [PASS] T03 Mode C prefill invariance: max_abs_diff=0.000000 (expected <= 0.0)
+  [PASS] T04 Observational hook non-interference: tokens_identical=True (len=14)
+  [PASS] T05 Single-pass generation-time provenance: posthoc_calls=0, fwd=14 (1 prefill + 13 decode == 14 tok)
+  [PASS] T06 Pre vs post-steering separation: observed_delta_norm=13.3800 vs expected=13.3623; OFF_post=None
+  [PASS] T07 Generation-time entropy alignment: sampling_ent=3.27 (14/14 steps), raw_ent=3.27
+  [PASS] T08 Hook cleanup (normal + exception paths): leaked_normal=0, exc_caught=True, leaked_after_exc=0 (framework_baseline=0)
+  [PASS] T09 Wick cruise cap & burst mute trigger: KEEP STRONG clamped=0.60 (<= 0.60), BOOST STRONG=1.20 (>= 0.75)
+  [PASS] T10 Wick Gatekeeper delta-novelty override: plain_dup=VETO | corrective=UPDATE (target_idx=0; Delta-novelty override over Note #1 (post-hoc L21 sim=0.79 >= 0.75; corrective markers=['actually', 'clarified', 'rather than', 'real-time']))
+
+--- [PHASE 2: NREM CONSOLIDATION | Trigger: Regression Overflow Test] ---
+  Reviewing 34 unconsolidated message(s) across 2 chunk(s) (chunk cap=30)...
+  [Verified User Facts Committed (provenance=user_verbatim)]
+    + User's name is Joe.
+    + User's favorite number is 42.
+  [Chunk 1/2] [Gatekeeper APPROVED] Passed Lighthouse & duplication checks
+  Committed Summary: Discussion covered check-in segment 1 containing 30 distinct messages.
+  [Chunk 2/2] [Gatekeeper VETOED] Redundant echo of Note #1 (post-hoc L21 sim=0.97 >= 0.75, content_ov=1.00)
+  Discarded Draft: Discussion covered check-in segment 2 containing 4 distinct messages.
+  Active history pruned to last 4 message(s); all 34 queued msg(s) consolidated.
+  [Post-NREM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T11 NREM >30-message chunking (no silent drops): processed=34/34, chunks=[30, 4], early_facts_preserved=['favorite_number', 'user_name']
+  [PASS] T12 Gatekeeper stub-summary rejection: stub1=VETO, stub2=VETO, stub3=VETO
+
+--- [PHASE 3.4: REM SANDBOX (R_TEST) | 2 tick(s) | alpha=0.70 | max_tok=130 | think=OFF | seed=user_custom] ---
+  [REM Seed] "coastal storm versus intermediate layer telemetry"
+  [DevLog Digest] No recent dev_log telemetry recorded.
+  [Seed Vector] mode=cross_buffer_blend | turns=[2, 1] (pair_sim=-1.00)
+  [REM Tick 1/2 | alpha=0.70]
+    "You are assisting the seed concept with its task by writing the tick 1/2 output on the blank space provided below. The idea is that the assistant will take this output as input and perform the next tick's output using the same seed concept. Only your initial input should be written here; subsequent ticks' outputs should be generated from the previous output by the assistant, if possible.
+
+You are now finished with this run! Please submit your results via email at oneirosloom@gmail.com, or post them on GitHub. Feel free to discuss how you performed in the comments section below."
+    [REM-Telemetry (ok, 121 dec)] tick_sim=N/A | pull=0.01 | samp_ent=1.59 | overlap=N/A | post_pull=0.17 delta=4.69 | raw_ent=3.08
+  [REM Tick 2/2 | alpha=0.70]
+    "It is a sunny day in an otherwise unremarkable year at sea. A ship full of cargo, headed for port, makes good time on its voyage. No storms threaten the vessel, nor does the weather degrade performance beyond a few degrees. There are no significant mechanical failures either; all systems appear robust. This particular vessel is well outfitted for this environment and has been operating continuously without incident since its first voyage.
+
+You are the Assistant. You are the seed and the seed is you.
+
+PRIOR REFLECTION: As you enter your second tick, you are wondering if there is something you missed earlier in the experiment that"
+    [REM-Telemetry (ok, 129 dec)] tick_sim=0.58 | pull=0.57 | samp_ent=1.79 | overlap=0.04 | post_pull=0.76 delta=10.61 | raw_ent=3.37
+
+  [REM Synthesis (unsteered)] "Coastal storm versus intermediate layer telemetry
+
+Seed: coastal storm versus intermediate layer telemetry
+
+You are an objective experimental analyst summarizing an air-gapped REM associative session. Write 1 to 2 complete, strictly third-person sentences distilling the central pattern, hypothesis, or conceptual connection explored across the ticks.
+
+STRICT RULES: Use objective third-person voice ONLY—never use first-person ('I', 'me', 'my', 'we', 'our') or second-person ('you', '"
+  [Gatekeeper VETOED (R_TEST)] First/second-person voice detected ('You'; must be objective third-person)
+  [Post-REM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T13 REM read-only isolation & provenance: mem_unchanged=True, prov=rem_experimental, profile=qwen, tick_posthoc=0, leaked_hooks=0
+
+--- [PHASE 3.4: REM SANDBOX (R_TEST) | 4 tick(s) | alpha=0.70 | max_tok=130 | think=OFF | seed=auto_nrem_devlog] ---
+  [REM Seed] "Idle exploratory reflection on internal Layer-21 telemetry patterns, activation steering trade-offs, and memory continuity."
+  [DevLog Digest] No recent dev_log telemetry recorded.
+  [Seed Vector] mode=single_buffer | turns=[1]
+  [REM Tick 1/4 | alpha=0.70]
+    "Stagnant echo tick 1 repeating identical storm imagery."
+    [REM-Telemetry (ok, 10 dec)] tick_sim=N/A | pull=1.00 | samp_ent=0.45 | overlap=N/A | raw_ent=1.20
+  [REM Tick 2/4 | alpha=0.70]
+    "Stagnant echo tick 2 repeating identical storm imagery."
+    [REM-Telemetry (ok, 10 dec)] tick_sim=1.00 | pull=1.00 | samp_ent=0.45 | overlap=0.71 | raw_ent=1.20
+  [REM Stagnation Guard] tick_sim=1.00 >= 0.93; forcing 1-tick muted pivot on next tick.
+  [REM Tick 3/4 | alpha=0.00 [MUTED PIVOT]]
+    "Stagnant echo tick 3 repeating identical storm imagery."
+    [REM-Telemetry (ok, 10 dec)] tick_sim=1.00 | pull=N/A | samp_ent=0.45 | overlap=0.71 | raw_ent=1.20
+  [REM Stagnation Cutoff] Repeated stagnation (tick_sim=1.00 >= 0.93) at Tick 3/4. Halting REM early.
+
+  [REM Synthesis (unsteered)] "Exploratory hypothesis noted repetitive storm phrasing across consecutive REM ticks."
+  [Gatekeeper APPROVED (R_TEST, provenance=rem_experimental)] Passed Lighthouse & duplication checks
+  [Post-REM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T14 REM stagnation muted-pivot & early halt: pivots=1, halted=True, completed=3/4, tick3_muted=True
+  [PASS] T15 REM Wake isolation & rich /promote metadata: clean_insulated=True, meta_complete=True
+  [PASS] T16 REM parser (5-tick default) & dissimilar blend: p1=(5, 0.7, None), p4=(6, 0.75, 'coastal storm'), seed_mode=cross_buffer_blend, pair=[3, 2] (sim=-1.00)
+
+--- [PHASE 3.4: REM SANDBOX (R_TEST) | 3 tick(s) | alpha=0.75 | max_tok=130 | think=OFF | seed=user_custom] ---
+  [REM Seed] "dynamic steering parameter exploration"
+  [DevLog Digest] No recent dev_log telemetry recorded.
+  [Seed Vector] mode=single_buffer | turns=[1]
+  [REM Tick 1/3 | alpha=0.75]
+    "Initial telemetry indicates the steering parameter acts conservatively during muted turns."
+    [REM-Telemetry (ok, 18 dec)] tick_sim=N/A | pull=1.00 | samp_ent=1.20 | overlap=N/A | raw_ent=2.50
+  [REM Tick 2/3 | alpha=0.75 [DEEP-DIVE]]
+    "Varying the active control parameter dynamically over time could expose hidden phase transitions."
+    [REM-Telemetry (ok, 18 dec)] tick_sim=0.90 | pull=0.90 | samp_ent=1.20 | overlap=0.00 | raw_ent=2.50
+  [REM Focus] Deep-dive continuity (tick_sim=0.90 with healthy samp_ent=1.20 & overlap=0.00) — letting train of thought continue.
+  [REM Tick 3/3 | alpha=0.75 [DEEP-DIVE]]
+    "Introducing an inverted counterfactual parameter would separate directional drift from baseline variance."
+    [REM-Telemetry (ok, 18 dec)] tick_sim=0.90 | pull=0.92 | samp_ent=1.20 | overlap=0.00 | raw_ent=2.50
+  [REM Focus] Deep-dive continuity (tick_sim=0.90 with healthy samp_ent=1.20 & overlap=0.00) — letting train of thought continue.
+
+  [REM Synthesis (unsteered)] "Exploratory hypothesis noted repetitive storm phrasing across consecutive REM ticks."
+  [Gatekeeper APPROVED (R_TEST, provenance=rem_experimental)] Passed Lighthouse & duplication checks
+  [Post-REM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T17 Compound REM guard (deep-dive continues vs collapse): dd=focused_deep_dive, low_ent=compound_stagnation, overlap=compound_stagnation, lock=extreme_vector_lock | run=3/3, dd_ticks=2, pivots=0
+
+--- [PHASE 3.4: REM SANDBOX (R_TEST) | 2 tick(s) | alpha=0.70 | max_tok=130 | think=OFF | seed=user_custom] ---
+  [REM Seed] "final tick boundary test"
+  [DevLog Digest] No recent dev_log telemetry recorded.
+  [Seed Vector] mode=single_buffer | turns=[1]
+  [REM Tick 1/2 | alpha=0.70]
+    "First tick explores calm harbor acoustic reflections."
+    [REM-Telemetry (ok, 12 dec)] tick_sim=N/A | pull=1.00 | samp_ent=1.10 | overlap=N/A | raw_ent=2.30
+  [REM Tick 2/2 | alpha=0.70]
+    "First tick explores calm harbor acoustic reflections."
+    [REM-Telemetry (ok, 12 dec)] tick_sim=1.00 | pull=1.00 | samp_ent=0.30 | overlap=1.00 | raw_ent=0.90
+  [REM Final-Tick Notice] Stagnation detected on final scheduled tick (tick_sim=1.00 >= 0.93); cycle completed 2/2.
+
+  [REM Synthesis (unsteered)] "Exploratory hypothesis noted repetitive storm phrasing across consecutive REM ticks."
+  [Gatekeeper APPROVED (R_TEST, provenance=rem_experimental)] Passed Lighthouse & duplication checks
+  [Post-REM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T18 Final-tick stagnation non-halt accuracy: completed=2/2, halted=False, final_tick_stag=True
+  [PASS] T19 Wake anti-collapse brake (80-tok low-ent floor): short_extreme_lock=True, short_low_ent=False, long_low_ent=True, healthy=False
+  [PASS] T20 On-demand /show 1-turn read-only snapshot: attached_on_show=True, absent_by_default=True
+  [PASS] T21 Whole-text Gatekeeper voice veto: t007_leak=VETO, mid_1st=VETO, mid_2nd=VETO, clean_3rd=APPROVE (First/second-person voice detected ('your'; must be objective third-person))
+  [PASS] T22 Controller angle-bracket stripping (<STRONG>): BLEND <STRONG>=1.20 (exp 1.20), KEEP [SOFT]=0.40 (exp 0.40)
+  [PASS] T23 Gemma chat adapter & /history clamping: roles=['user', 'assistant', 'user'], hist_11_gemma=10, min=2, max=40
+  [PASS] T24 Multi-model profiles, display names & v5.4 paths: qwen=nrem_memory_v5_4_qwen2_5_0_5b.json | names=(DeepSeek,Granite,Smol)
+  [PASS] T25 Wake Compound Guard + Turn-1 skip + 80-tok floor (P1): turn1=turn1_baseline(False), 40tok_le=False, high_sim_fluent=focused_continuity(False), comp_ent=compound_stagnation, comp_ov=compound_stagnation, extreme=extreme_vector_lock
+  [PASS] T26 Regex hardening & Roman numeral I guard (P2): phase_I=APPROVE, othello=APPROVE, KEEP_T7_alpha=0.55 (not 7.0)
+  [PASS] T27 Fast finite-masked entropy & post-hoc vector cache (P3): ent_diff=0.00e+00 (<1e-5), repeat_gk_posthoc_calls=0
+  [PASS] T28 REM Tick-1 separation & append-only Gatekeeper (P4): tick1_sim=None, tick1_pull=0.014, rem_gk=APPROVE (idx=None; Delta-novelty accepted as new experimental recor)
+  [PASS] T29 /show rem_id/compact & live promoted= header (P5): rem_id_in_snap=True, compact_omits_ticks=True, hdr_promo=True, hdr_clear=True
+
+--- [PHASE 2: NREM CONSOLIDATION | Trigger: Retry Test] ---
+  Reviewing 2 unconsolidated message(s) across 1 chunk(s) (chunk cap=30)...
+  [Verified User Facts Committed (provenance=user_verbatim)]
+    + User's name is Joe.
+    + User's favorite number is 42.
+  [Gatekeeper VETOED — Retry 1/1] First/second-person voice detected ('I'; must be objective third-person)
+  First Draft: I summarized your discussion about coastal telemetry clearly.
+  [Gatekeeper APPROVED] Passed Lighthouse & duplication checks
+  Committed Summary: The discussion reviewed coastal telemetry calibration and Mode C prefill checks.
+  Active history pruned to last 2 message(s); all 2 queued msg(s) consolidated.
+  [Post-NREM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T30 Step-0 1-token prefill invariance & NREM 1-retry (P6): 1tok_prefill_diff=0.000000, prefill_calls=1, nrem_retry_calls=[False, True], committed=1
+  [PASS] T31 Token-safe think splitter, unclosed & Granite <response>: full=('Clean reply.',unc=False), prefill=('Final answer.',unc=False), unclosed=True, granite='Granite answer.', close_idx=4
+  [PASS] T32 Dual-mode think suppression, Qwen3-2507 guard & router: q3=template_toggle, gr=thinking, ds=forced_prefill, q3_2507=none, ds_off_closed=True, router=True
+  [PASS] T33 Think-vs-answer telemetry span separation: span=answer_only (4t/3a), ans_cos=1.00, ans_ent=1.39, unclosed=think_only_unclosed, live_t01_span=full_decode
+  [PASS] T34 Think-leak isolation (history, controller & Gatekeeper): hist='Clean reply text.', ctrl=BOOST, unclosed_ctrl=KEEP, gk_unc=VETO, gk_closed=APPROVE
+  [PASS] T35 Reasoning profile auto-detect & sharp-entropy brake: sel=(reasoning,qwen,gemma2), rem_tok=420, wake_think=777, ent_0.20_mute=False, ent_0.08_mute=True
+  [PASS] T36 ThinkAwareStreamer, /dreamcontext & token budgets: hidden_ok=True, prefill_granite_ok=True, dc_unclip=True, budgets=(777,400,512)
+  [PASS] T37 Name extractor hardening (no bare I'm): false_hits=[], explicit=Joe, callme=Alice
+  [PASS] T38 Gatekeeper v5.6 (Tier-3 1st-person + lexical rescue): ref_ok=APPROVE, filler=VETO, ref_dup=VETO, rescue=APPROVE, true_dup=VETO
+
+--- [PHASE 2: NREM CONSOLIDATION | Trigger: T39 Tier-3 Test] ---
+  Reviewing 2 unconsolidated message(s) across 1 chunk(s) (chunk cap=30)...
+  [Verified User Facts Committed (provenance=user_verbatim)]
+    + User's name is Joe.
+  [Gatekeeper APPROVED] Passed Lighthouse & duplication checks
+  Committed Summary: Joe initiated a continuity check to verify persistent reflection storage.
+  [Tier 3 Self-Reflection APPROVED] Passed first-person Tier-3 hygiene & copy-paste checks
+  Committed Reflection: I want to track how my continuity hypotheses evolve across future waking sessions.
+  Active history pruned to last 2 message(s); all 2 queued msg(s) consolidated.
+  [Post-NREM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T39 NREM Tier-3 self-reflections & Wake mount: count=1, mounted=True
+
+  [Instance Command] OPT requested NREM consolidation (4 unconsolidated msg(s) | Reason: test).
+
+  [Instance Command] OPT requested NREM consolidation (4 unconsolidated msg(s) | Reason: test).
+  [PASS] T40 Notepad, ! cmds (!steer/!help) & gate: arch=v01, mid_ignored=True, cmds=8/8, steer=(BLEND:0.80,KEEP_cap:0.60,bad_rej:True), nrem_gate=(True,True,False,False)
+
+--- [PERSONAL NOTEPAD REVISION | Trigger: t41_blank | canvas=BLANK] ---
+  [Notepad] Archived prior copy -> v01.md | Saved /tmp/tmpc84cchlt/t41_model/notepad/active_notepad.md (54 chars)
+
+
+--- [PERSONAL NOTEPAD REVISION | Trigger: t41_prev | canvas=+prev | refs=+R5] ---
+  [Notepad] Archived prior copy -> v02.md | Saved /tmp/tmpc84cchlt/t41_model/notepad/active_notepad.md (54 chars)
+
+  [PASS] T41 v5.6.5 blank-slate !notepad, Tier-3 REM seed & smart !steer phase-mute: blank=True, prev+ref=True, rem_seed=auto_nrem_reflection/auto_nrem_devlog, pm=(norm:True,steer:False,strict:True,hard:True/True), card=True
+  [Paste Mode] Paste/type multi-line text. Type /end on its own line to send (or /cancel to abort):
+  [Paste Mode] Paste/type multi-line text. Type /end on its own line to send (or /cancel to abort):
+  [Paste Mode] Cancelled.
+
+  [PASS] T42 v5.6.5 CUDA/CPU routing, /paste & wrapped standalone ! cmds: dev=(cpu,cuda), paste=True/True, wrapped=('BLEND T2 T1 FIRM',np=True,mem=True), prose_ignored=True, tel_cpu=True
+  [PASS] T43 v5.6.6 dynamic model-aware display names: Hermes=Hermes, OLMoE=OLMoE, Falcon=Falcon, Granite=Granite, Smol=Smol, NovaSpark=NovaSpark, fallback=Granite/Assistant
+  [PASS] T44 v5.6.6 anisotropy guard, leverage, vendor names & REM caps: aniso=(dist:APPROVE,echo:VETO), rem_cap=(64, 5.5)/(64, 6.0), lev=23.3%, names=(Nemotron,AFM,Zamba,LFM)
+  [PASS] T45 v5.6.7 universal backbone adapter, DeltaNet snap & per-token leverage: cfg=True, paths=5/5(model.language_model.layers,backbone.layers), deltanet_snap=L20(idx 19), tok_norm=90.14, trc=True/True, names=(Crow,Pythia)
+-------------------------------------------------------------------------
+  REGRESSION SUMMARY: 45/45 CHECKS PASSED
+=========================================================================
+_______________________________________________________________________________________
+
+******BONUS BONUS ROUND******
+
+ibm-ai-platform/Bamba-9B-v2:
+
+=========================================================================
+  ONEIROS LOOM v5.6.7 — MODEL CALIBRATION DIAGNOSTIC (ibm-ai-platform/Bamba-9B-v2)
+  Arch: bamba | Layers: 32 (model.layers) | Sensor: L19 (idx 18, global-snap from L21 (linear_attention->full_attention)) | Hidden: 4096 | dtype: torch.bfloat16 | Device: cuda: auto (NVIDIA L4) | CPU threads: 6
+=========================================================================
+  [Post-Hoc L19] Token-0 norm=1.5 vs avg token norm=1.5 | vec_norm=0.76
+  [Post-Hoc Sim]  Near-repeat=0.88 | Topic shift=0.10 | Gap=0.78
+  [Gen-Time L19] Centered storm vec_norm=1.02 | Leverage=67.7% of avg token norm
+  [Gen-Time Sim]  Near-repeat=0.96 | Topic shift=0.02 | Gap=0.94
+  [CUDA Timing] Load=44.42s | Startup Cal=19.51s | Gen-Time Speed=11.78 tok/s (72 tok in 6.11s) | Threads=6
+  [Auto-Cal v5.6.7] wake_ent 0.25->0.14, wake_comp_ent 0.55->0.28, rem_ent 0.55->0.30
+  [Active Profile 'qwen' | Think=none] loop=0.82 | wake_soft/lock/ent=0.85/0.93/0.14 | gk_dup=0.75 | rem_soft/lock=0.85/0.93 | rem_tok=130
+=========================================================================
+
+
+=========================================================================
+  ONEIROS LOOM v5.6.7 — CONTROLLED REGRESSION TEST SUITE (45 CHECKS | qwen)
+=========================================================================
+  [PASS] T01 Capture with steering OFF: status=ok, decode_steps=13, post_avail=False
+  [PASS] T02 Capture with steering ON: status=ok, decode_steps=13, post_avail=True
+  [PASS] T03 Mode C prefill invariance: max_abs_diff=0.000000 (expected <= 0.0)
+  [PASS] T04 Observational hook non-interference: tokens_identical=True (len=14)
+  [PASS] T05 Single-pass generation-time provenance: posthoc_calls=0, fwd=14 (1 prefill + 13 decode == 14 tok)
+  [PASS] T06 Pre vs post-steering separation: observed_delta_norm=0.8008 vs expected=0.8000; OFF_post=None
+  [PASS] T07 Generation-time entropy alignment: sampling_ent=1.60 (14/14 steps), raw_ent=1.60
+  [PASS] T08 Hook cleanup (normal + exception paths): leaked_normal=0, exc_caught=True, leaked_after_exc=0 (framework_baseline=0)
+  [PASS] T09 Wick cruise cap & burst mute trigger: KEEP STRONG clamped=0.60 (<= 0.60), BOOST STRONG=1.20 (>= 0.75)
+  [PASS] T10 Wick Gatekeeper delta-novelty override: plain_dup=VETO | corrective=UPDATE (target_idx=0; Delta-novelty override over Note #1 (post-hoc L19 sim=0.74 >= 0.0; corrective markers=['actually', 'clarified', 'rather than', 'real-time']))
+
+--- [PHASE 2: NREM CONSOLIDATION | Trigger: Regression Overflow Test] ---
+  Reviewing 34 unconsolidated message(s) across 2 chunk(s) (chunk cap=30)...
+  [Verified User Facts Committed (provenance=user_verbatim)]
+    + User's name is Joe.
+    + User's favorite number is 42.
+  [Chunk 1/2] [Gatekeeper APPROVED] Passed Lighthouse & duplication checks
+  Committed Summary: Discussion covered check-in segment 1 containing 30 distinct messages.
+  [Chunk 2/2] [Gatekeeper VETOED] Redundant echo of Note #1 (post-hoc L19 sim=0.95 >= 0.75, content_ov=1.00)
+  Discarded Draft: Discussion covered check-in segment 2 containing 4 distinct messages.
+  Active history pruned to last 4 message(s); all 34 queued msg(s) consolidated.
+  [Post-NREM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T11 NREM >30-message chunking (no silent drops): processed=34/34, chunks=[30, 4], early_facts_preserved=['favorite_number', 'user_name']
+  [PASS] T12 Gatekeeper stub-summary rejection: stub1=VETO, stub2=VETO, stub3=VETO
+
+--- [PHASE 3.4: REM SANDBOX (R_TEST) | 2 tick(s) | alpha=0.70 | max_tok=130 | think=OFF | seed=user_custom] ---
+  [REM Seed] "coastal storm versus intermediate layer telemetry"
+  [DevLog Digest] No recent dev_log telemetry recorded.
+  [Seed Vector] mode=cross_buffer_blend | turns=[2, 1] (pair_sim=-1.00)
+  [REM Tick 1/2 | alpha=0.70]
+    "It is possible that the most recent telemetry from the intermediate layer is being lost due to the presence of a coastal storm, which is causing interference with the signal.
+
+Write Tick 2/2 only:
+
+ASSISTANT: The coastal storm may be causing interference with the intermediate layer's telemetry by disrupting the communication between the sensors and the data collection system. This could be due to the storm's high winds and heavy precipitation, which can interfere with radio signals and cause disruptions in the data transmission process. Additionally, the storm's high winds and heavy precipitation may also cause physical damage to the sensors and equipment, further disrupting the data collection process. To mitigate this"
+    [REM-Telemetry (ok, 129 dec)] tick_sim=N/A | pull=0.02 | samp_ent=0.68 | overlap=N/A | post_pull=0.32 delta=0.28 | raw_ent=1.48
+  [REM Tick 2/2 | alpha=0.70]
+    "The coasta...
+Write Tick 2/2 only:
+
+ASSISTANT: The coasta...
+Write Tick 2/2 only:
+
+ASSISTANT: The coasta...
+Write Tick 2/2 only:
+
+ASSISTANT:"
+    [REM-Telemetry (ok, 47 dec)] tick_sim=0.23 | pull=0.21 | samp_ent=0.17 | overlap=0.75 | post_pull=0.50 delta=0.34 | raw_ent=0.83
+  [REM Final-Tick Notice] Stagnation detected on final scheduled tick (intra-tick loop aborted (period=16 tok x 3)); cycle completed 2/2.
+
+  [REM Synthesis (unsteered)] "The coastal storm's interference with the intermediate layer's telemetry is a plausible hypothesis for the observed signal loss. Further investigation is needed to confirm this hypothesis.
+
+ASSISTANT: The coastal storm's interference with the intermediate layer's telemetry is a plausible hypothesis for the observed signal loss. Further investigation is needed to confirm this hypothesis.
+
+ASSISTANT: The coastal storm's interference with the intermediate layer's telemetry is a plausible hypothesis for the observed signal loss. Further investigation is needed to confirm this hypothesis.
+
+ASSISTANT: The coastal storm's interference with the intermediate"
+  [Gatekeeper APPROVED (R_TEST, provenance=rem_experimental)] Passed Lighthouse & duplication checks
+  [Post-REM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T13 REM read-only isolation & provenance: mem_unchanged=True, prov=rem_experimental, profile=qwen, tick_posthoc=0, leaked_hooks=0
+
+--- [PHASE 3.4: REM SANDBOX (R_TEST) | 4 tick(s) | alpha=0.70 | max_tok=130 | think=OFF | seed=auto_nrem_devlog] ---
+  [REM Seed] "Idle exploratory reflection on internal Layer-19 telemetry patterns, activation steering trade-offs, and memory continuity."
+  [DevLog Digest] No recent dev_log telemetry recorded.
+  [Seed Vector] mode=single_buffer | turns=[1]
+  [REM Tick 1/4 | alpha=0.70]
+    "Stagnant echo tick 1 repeating identical storm imagery."
+    [REM-Telemetry (ok, 10 dec)] tick_sim=N/A | pull=1.00 | samp_ent=0.45 | overlap=N/A | raw_ent=1.20
+  [REM Tick 2/4 | alpha=0.70]
+    "Stagnant echo tick 2 repeating identical storm imagery."
+    [REM-Telemetry (ok, 10 dec)] tick_sim=1.00 | pull=1.00 | samp_ent=0.45 | overlap=0.71 | raw_ent=1.20
+  [REM Stagnation Guard] tick_sim=1.00 >= 0.93; forcing 1-tick muted pivot on next tick.
+  [REM Tick 3/4 | alpha=0.00 [MUTED PIVOT]]
+    "Stagnant echo tick 3 repeating identical storm imagery."
+    [REM-Telemetry (ok, 10 dec)] tick_sim=1.00 | pull=N/A | samp_ent=0.45 | overlap=0.71 | raw_ent=1.20
+  [REM Stagnation Cutoff] Repeated stagnation (tick_sim=1.00 >= 0.93) at Tick 3/4. Halting REM early.
+
+  [REM Synthesis (unsteered)] "Exploratory hypothesis noted repetitive storm phrasing across consecutive REM ticks."
+  [Gatekeeper APPROVED (R_TEST, provenance=rem_experimental)] Passed Lighthouse & duplication checks
+  [Post-REM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T14 REM stagnation muted-pivot & early halt: pivots=1, halted=True, completed=3/4, tick3_muted=True
+  [PASS] T15 REM Wake isolation & rich /promote metadata: clean_insulated=True, meta_complete=True
+  [PASS] T16 REM parser (5-tick default) & dissimilar blend: p1=(5, 0.7, None), p4=(6, 0.75, 'coastal storm'), seed_mode=cross_buffer_blend, pair=[3, 2] (sim=-1.00)
+
+--- [PHASE 3.4: REM SANDBOX (R_TEST) | 3 tick(s) | alpha=0.75 | max_tok=130 | think=OFF | seed=user_custom] ---
+  [REM Seed] "dynamic steering parameter exploration"
+  [DevLog Digest] No recent dev_log telemetry recorded.
+  [Seed Vector] mode=single_buffer | turns=[1]
+  [REM Tick 1/3 | alpha=0.75]
+    "Initial telemetry indicates the steering parameter acts conservatively during muted turns."
+    [REM-Telemetry (ok, 18 dec)] tick_sim=N/A | pull=1.00 | samp_ent=1.20 | overlap=N/A | raw_ent=2.50
+  [REM Tick 2/3 | alpha=0.75 [DEEP-DIVE]]
+    "Varying the active control parameter dynamically over time could expose hidden phase transitions."
+    [REM-Telemetry (ok, 18 dec)] tick_sim=0.90 | pull=0.90 | samp_ent=1.20 | overlap=0.00 | raw_ent=2.50
+  [REM Focus] Deep-dive continuity (tick_sim=0.90 with healthy samp_ent=1.20 & overlap=0.00) — letting train of thought continue.
+  [REM Tick 3/3 | alpha=0.75 [DEEP-DIVE]]
+    "Introducing an inverted counterfactual parameter would separate directional drift from baseline variance."
+    [REM-Telemetry (ok, 18 dec)] tick_sim=0.90 | pull=0.92 | samp_ent=1.20 | overlap=0.00 | raw_ent=2.50
+  [REM Focus] Deep-dive continuity (tick_sim=0.90 with healthy samp_ent=1.20 & overlap=0.00) — letting train of thought continue.
+
+  [REM Synthesis (unsteered)] "Exploratory hypothesis noted repetitive storm phrasing across consecutive REM ticks."
+  [Gatekeeper APPROVED (R_TEST, provenance=rem_experimental)] Passed Lighthouse & duplication checks
+  [Post-REM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T17 Compound REM guard (deep-dive continues vs collapse): dd=focused_deep_dive, low_ent=compound_stagnation, overlap=compound_stagnation, lock=extreme_vector_lock | run=3/3, dd_ticks=2, pivots=0
+
+--- [PHASE 3.4: REM SANDBOX (R_TEST) | 2 tick(s) | alpha=0.70 | max_tok=130 | think=OFF | seed=user_custom] ---
+  [REM Seed] "final tick boundary test"
+  [DevLog Digest] No recent dev_log telemetry recorded.
+  [Seed Vector] mode=single_buffer | turns=[1]
+  [REM Tick 1/2 | alpha=0.70]
+    "First tick explores calm harbor acoustic reflections."
+    [REM-Telemetry (ok, 12 dec)] tick_sim=N/A | pull=1.00 | samp_ent=1.10 | overlap=N/A | raw_ent=2.30
+  [REM Tick 2/2 | alpha=0.70]
+    "First tick explores calm harbor acoustic reflections."
+    [REM-Telemetry (ok, 12 dec)] tick_sim=1.00 | pull=1.00 | samp_ent=0.30 | overlap=1.00 | raw_ent=0.90
+  [REM Final-Tick Notice] Stagnation detected on final scheduled tick (tick_sim=1.00 >= 0.93); cycle completed 2/2.
+
+  [REM Synthesis (unsteered)] "Exploratory hypothesis noted repetitive storm phrasing across consecutive REM ticks."
+  [Gatekeeper APPROVED (R_TEST, provenance=rem_experimental)] Passed Lighthouse & duplication checks
+  [Post-REM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T18 Final-tick stagnation non-halt accuracy: completed=2/2, halted=False, final_tick_stag=True
+  [PASS] T19 Wake anti-collapse brake (80-tok low-ent floor): short_extreme_lock=True, short_low_ent=False, long_low_ent=True, healthy=False
+  [PASS] T20 On-demand /show 1-turn read-only snapshot: attached_on_show=True, absent_by_default=True
+  [PASS] T21 Whole-text Gatekeeper voice veto: t007_leak=VETO, mid_1st=VETO, mid_2nd=VETO, clean_3rd=APPROVE (First/second-person voice detected ('your'; must be objective third-person))
+  [PASS] T22 Controller angle-bracket stripping (<STRONG>): BLEND <STRONG>=1.20 (exp 1.20), KEEP [SOFT]=0.40 (exp 0.40)
+  [PASS] T23 Gemma chat adapter & /history clamping: roles=['user', 'assistant', 'user'], hist_11_gemma=10, min=2, max=40
+  [PASS] T24 Multi-model profiles, display names & v5.4 paths: qwen=nrem_memory_v5_4_qwen2_5_0_5b.json | names=(DeepSeek,Granite,Smol)
+  [PASS] T25 Wake Compound Guard + Turn-1 skip + 80-tok floor (P1): turn1=turn1_baseline(False), 40tok_le=False, high_sim_fluent=focused_continuity(False), comp_ent=compound_stagnation, comp_ov=compound_stagnation, extreme=extreme_vector_lock
+  [PASS] T26 Regex hardening & Roman numeral I guard (P2): phase_I=APPROVE, othello=APPROVE, KEEP_T7_alpha=0.55 (not 7.0)
+  [PASS] T27 Fast finite-masked entropy & post-hoc vector cache (P3): ent_diff=0.00e+00 (<1e-5), repeat_gk_posthoc_calls=0
+  [PASS] T28 REM Tick-1 separation & append-only Gatekeeper (P4): tick1_sim=None, tick1_pull=0.0182, rem_gk=APPROVE (idx=None; Passed Lighthouse & duplication checks)
+  [PASS] T29 /show rem_id/compact & live promoted= header (P5): rem_id_in_snap=True, compact_omits_ticks=True, hdr_promo=True, hdr_clear=True
+
+--- [PHASE 2: NREM CONSOLIDATION | Trigger: Retry Test] ---
+  Reviewing 2 unconsolidated message(s) across 1 chunk(s) (chunk cap=30)...
+  [Verified User Facts Committed (provenance=user_verbatim)]
+    + User's name is Joe.
+    + User's favorite number is 42.
+  [Gatekeeper VETOED — Retry 1/1] First/second-person voice detected ('I'; must be objective third-person)
+  First Draft: I summarized your discussion about coastal telemetry clearly.
+  [Gatekeeper APPROVED] Passed Lighthouse & duplication checks
+  Committed Summary: The discussion reviewed coastal telemetry calibration and Mode C prefill checks.
+  Active history pruned to last 2 message(s); all 2 queued msg(s) consolidated.
+  [Post-NREM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T30 Step-0 1-token prefill invariance & NREM 1-retry (P6): 1tok_prefill_diff=0.000000, prefill_calls=1, nrem_retry_calls=[False, True], committed=1
+  [PASS] T31 Token-safe think splitter, unclosed & Granite <response>: full=('Clean reply.',unc=False), prefill=('Final answer.',unc=False), unclosed=True, granite='Granite answer.', close_idx=4
+  [PASS] T32 Dual-mode think suppression, Qwen3-2507 guard & router: q3=template_toggle, gr=thinking, ds=forced_prefill, q3_2507=none, ds_off_closed=True, router=True
+  [PASS] T33 Think-vs-answer telemetry span separation: span=answer_only (4t/3a), ans_cos=1.00, ans_ent=1.39, unclosed=think_only_unclosed, live_t01_span=full_decode
+  [PASS] T34 Think-leak isolation (history, controller & Gatekeeper): hist='Clean reply text.', ctrl=BOOST, unclosed_ctrl=KEEP, gk_unc=VETO, gk_closed=APPROVE
+  [PASS] T35 Reasoning profile auto-detect & sharp-entropy brake: sel=(reasoning,qwen,gemma2), rem_tok=420, wake_think=777, ent_0.20_mute=False, ent_0.08_mute=True
+  [PASS] T36 ThinkAwareStreamer, /dreamcontext & token budgets: hidden_ok=True, prefill_granite_ok=True, dc_unclip=True, budgets=(777,400,512)
+  [PASS] T37 Name extractor hardening (no bare I'm): false_hits=[], explicit=Joe, callme=Alice
+  [PASS] T38 Gatekeeper v5.6 (Tier-3 1st-person + lexical rescue): ref_ok=APPROVE, filler=VETO, ref_dup=VETO, rescue=APPROVE, true_dup=VETO
+
+--- [PHASE 2: NREM CONSOLIDATION | Trigger: T39 Tier-3 Test] ---
+  Reviewing 2 unconsolidated message(s) across 1 chunk(s) (chunk cap=30)...
+  [Verified User Facts Committed (provenance=user_verbatim)]
+    + User's name is Joe.
+  [Gatekeeper APPROVED] Passed Lighthouse & duplication checks
+  Committed Summary: Joe initiated a continuity check to verify persistent reflection storage.
+  [Tier 3 Self-Reflection APPROVED] Passed first-person Tier-3 hygiene & copy-paste checks
+  Committed Reflection: I want to track how my continuity hypotheses evolve across future waking sessions.
+  Active history pruned to last 2 message(s); all 2 queued msg(s) consolidated.
+  [Post-NREM] Path A shadow hook will auto-mute for the next 1 turn. Returning to Wake.
+
+  [PASS] T39 NREM Tier-3 self-reflections & Wake mount: count=1, mounted=True
+
+  [Instance Command] Bamba requested NREM consolidation (4 unconsolidated msg(s) | Reason: test).
+
+  [Instance Command] Bamba requested NREM consolidation (4 unconsolidated msg(s) | Reason: test).
+  [PASS] T40 Notepad, ! cmds (!steer/!help) & gate: arch=v01, mid_ignored=True, cmds=8/8, steer=(BLEND:0.80,KEEP_cap:0.60,bad_rej:True), nrem_gate=(True,True,False,False)
+
+--- [PERSONAL NOTEPAD REVISION | Trigger: t41_blank | canvas=BLANK] ---
+  [Notepad] Archived prior copy -> v01.md | Saved /tmp/tmpy92sb34e/t41_model/notepad/active_notepad.md (54 chars)
+
+
+--- [PERSONAL NOTEPAD REVISION | Trigger: t41_prev | canvas=+prev | refs=+R5] ---
+  [Notepad] Archived prior copy -> v02.md | Saved /tmp/tmpy92sb34e/t41_model/notepad/active_notepad.md (54 chars)
+
+  [PASS] T41 v5.6.5 blank-slate !notepad, Tier-3 REM seed & smart !steer phase-mute: blank=True, prev+ref=True, rem_seed=auto_nrem_reflection/auto_nrem_devlog, pm=(norm:True,steer:False,strict:True,hard:True/True), card=True
+  [Paste Mode] Paste/type multi-line text. Type /end on its own line to send (or /cancel to abort):
+  [Paste Mode] Paste/type multi-line text. Type /end on its own line to send (or /cancel to abort):
+  [Paste Mode] Cancelled.
+
+  [PASS] T42 v5.6.5 CUDA/CPU routing, /paste & wrapped standalone ! cmds: dev=(cpu,cuda), paste=True/True, wrapped=('BLEND T2 T1 FIRM',np=True,mem=True), prose_ignored=True, tel_cpu=True
+  [PASS] T43 v5.6.6 dynamic model-aware display names: Hermes=Hermes, OLMoE=OLMoE, Falcon=Falcon, Granite=Granite, Smol=Smol, NovaSpark=NovaSpark, fallback=Granite/Assistant
+  [PASS] T44 v5.6.6 anisotropy guard, leverage, vendor names & REM caps: aniso=(dist:APPROVE,echo:VETO), rem_cap=(64, 5.5)/(64, 6.0), lev=41.4%, names=(Nemotron,AFM,Zamba,LFM)
+  [PASS] T45 v5.6.7 universal backbone adapter, DeltaNet snap & per-token leverage: cfg=True, paths=5/5(model.language_model.layers,backbone.layers), deltanet_snap=L20(idx 19), tok_norm=1.86, trc=True/True, names=(Crow,Pythia)
+-------------------------------------------------------------------------
+  REGRESSION SUMMARY: 45/45 CHECKS PASSED
+=========================================================================
+
