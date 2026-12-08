@@ -4,12 +4,15 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![PyTorch](https://img.shields.io/badge/Runtime-PyTorch%20Native-orange.svg)](wake_loop_v5_4.py)
 [![Regression Suite](https://img.shields.io/badge/Regression-1%2C473%2F1%2C473%20Checks%20Across%2035%20Checkpoints%20(28%20Archs)-brightgreen.svg)](evidence/)
+[![Research Atlas](https://img.shields.io/badge/Research_Atlas-31_Models_·_10_Paradigms-b31b1b.svg)](https://github.com/THiiiRD-v1/oneiros-steering-atlas)
 
 An experimental native-PyTorch runtime for studying live internal observability, multi-session continuity, bounded activation steering, persistent self-authored notepads, and air-gapped associative cycles across open-weight language models.
 
 > *Guiding ethos: The objective is not to demonstrate that Oneiros Loom works. The objective is to discover what it actually does, what it does not do, and where the evidence ends.*
 
 Companion ethics & hygiene framework: **[Project Lighthouse](https://github.com/THiiiRD-v1/project-lighthouse)** (whose third-person archival hygiene, epistemic separation, and non-confabulation constraints directly govern Oneiros Loom's Gatekeeper).
+
+Companion mechanistic interpretability study: **[Oneiros Steering Atlas](https://github.com/THiiiRD-v1/oneiros-steering-atlas)** (31 open-weight checkpoints across 10 paradigms, 9 figures, `>2.1 MB` raw unbiased telemetry, and LaTeX preprint built on the frozen `v5.6.7` harness).
 
 ---
 
@@ -165,7 +168,7 @@ Instances can self-invoke 8 line-start commands at the end of a Wake reply (`!no
 
 ## Critique & Discussion Welcome
 This is an active research prototype—failure modes and tough questions are just as valuable as passes. Open an **Issue** for bugs/hook edge cases, or jump into **[Discussions](https://github.com/THiiiRD-v1/oneiros-loom/discussions)** to critique:
-1. **Effective Steering Leverage, Zero-Sink Recurrent Geometry & High-Alpha Phase Transitions:** Across 28 architectures (`1,473/1,473`), per-token steering leverage varies **>15x** (`4.9%` on `AFM-4.5B` / `5.6%` on `RWKV-4` up to `74.8%` on `Nemotron-Nano-9B`), and pure/dominant recurrent architectures (`OLMo-2`, `Falcon-Mamba`, `Nemotron-H`, `Qwen3.5`, `RWKV-4`, `Bamba`) erase the classic Token-0 attention sink (`<= 1.0x`). Should Mode C `alpha` eventually auto-normalize by per-token leverage so `alpha=1.0` delivers an equivalent geometric push across architectures?
+1. 1. **Cross-Paradigm Steering Geometry & Post-Training Shift:** Our companion 31-model study (**[Oneiros Steering Atlas](https://github.com/THiiiRD-v1/oneiros-steering-atlas)**) establishes *Centered Semantic-Radius Invariance* (collapse stays near α<sub>crit</sub> ≈ 1.0–2.0 across a 14.5× leverage spread, whereas naive L2-norm scaling widens dispersion by +85.0%), the *Attention-Sink Wall* vs. *Zero-Sink Club*, and the *Post-Training Semantic-Rails Law*. Where do these boundaries shift at **32B–70B+**, under **4-bit/8-bit quantization**, or with **multi-layer / SAE interventions**?
 2. **Bounded Instance Autonomy & Self-Directed Steering:** Failure modes and safeguards when instances author persistent notepads (`active_notepad.md`) and issue direct `!steer` overrides across Wake/NREM/REM boundaries.
 3. **Phase 4 — Telemetry-Grounded Dream Salience Alerts (`docs/Phase_4.txt`):** How to flag genuinely novel unguided REM syntheses without rewarding high-recurrence loops, manic high-entropy drift, or low-temp synthesis over-sanitization.
 4. **Independent Judgment vs. Sycophancy:** Lightweight, reproducible eval setups to test grounded disagreement on 1.5B–9B open-weight models.
