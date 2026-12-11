@@ -12,7 +12,12 @@ An experimental native-PyTorch runtime for studying live internal observability,
 
 Companion ethics & hygiene framework: **[Project Lighthouse](https://github.com/THiiiRD-v1/project-lighthouse)** (whose third-person archival hygiene, epistemic separation, and non-confabulation constraints directly govern Oneiros Loom's Gatekeeper).
 
-Companion mechanistic interpretability study: **[Oneiros Steering Atlas](https://github.com/THiiiRD-v1/oneiros-steering-atlas)** (31 open-weight checkpoints across 10 paradigms, 9 figures, `>2.1 MB` raw unbiased telemetry, and LaTeX preprint built on the frozen `v5.6.7` harness).
+## Published Research Built on Oneiros Loom
+
+| Study | Scope | Key Focus | Links |
+|---|---|---|---|
+| **Paper #1 — Oneiros Steering Atlas** | 31 checkpoints · 10 paradigms (`0.6B–14B`) | Centered semantic-radius invariance, Token-0 attention sinks, 15-to-3 subspace inversion & closed-loop Jacobian autopsies | [Repo](https://github.com/THiiiRD-v1/oneiros-steering-atlas) · [PDF](https://github.com/THiiiRD-v1/oneiros-steering-atlas/blob/main/paper/paper.pdf) · [DOI](https://doi.org/10.5281/zenodo.24988415) |
+| **Paper #2 — Project Rosetta** | 7 checkpoints · 5 paradigms (`2048 ↔ 2560 ↔ 4096`) | Linear cross-architecture steering transfer, two-factor receiver sensitivity (`OLMo-2` scalpel), SVD/anchor limits, coded Hamming(7,4) latent channels & collapse readout | [Repo](https://github.com/THiiiRD-v1/oneiros-rosetta) · [PDF](https://github.com/THiiiRD-v1/oneiros-rosetta/blob/main/paper/paper.pdf) · [DOI](https://doi.org/10.5281/zenodo.25105747) |
 
 ---
 
