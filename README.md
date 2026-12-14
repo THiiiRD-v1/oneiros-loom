@@ -5,6 +5,7 @@
 [![PyTorch](https://img.shields.io/badge/Runtime-PyTorch%20Native-orange.svg)](wake_loop_v5_4.py)
 [![Regression Suite](https://img.shields.io/badge/Regression-1%2C473%2F1%2C473%20Checks%20Across%2035%20Checkpoints%20(28%20Archs)-brightgreen.svg)](evidence/)
 [![Research Atlas](https://img.shields.io/badge/Research_Atlas-31_Models_·_10_Paradigms-b31b1b.svg)](https://github.com/THiiiRD-v1/oneiros-steering-atlas)
+[![Distributed Authorship](https://img.shields.io/badge/Methodology-Distributed%20Authorship-6366f1.svg)](https://doi.org/10.5281/zenodo.25142369)
 
 An experimental native-PyTorch runtime for studying live internal observability, multi-session continuity, bounded activation steering, persistent self-authored notepads, and air-gapped associative cycles across open-weight language models.
 
