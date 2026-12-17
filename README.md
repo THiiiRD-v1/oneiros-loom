@@ -39,7 +39,7 @@ Every model runs natively in PyTorch (`auto` / `bfloat16` / `float16` / `float32
 - **Phase 1 — Wake (Generation-Time Telemetry & Mode C Steering):** Captures mid-late residual activations *during* `model.generate()` with **exact `0.000000` bit-invariant prompt prefill** (`seq_len == 1` decode-only injection, Step-0 guarded). Logs live `self_sim`, `shadow_pull`, and finite-masked token entropy (`sampling_entropy` / `raw_logit_entropy`) strictly in CPU `float32` (preventing VRAM creep on GPU), paired with an unclipped, de-biased Steering Controller (`KEEP` / `BOOST` / `BLEND` / `MUTE`) and a deterministic compound anti-collapse brake.
 - **Universal Backbone Adapter & Auto-GPU Acceleration (`v5.6.4–v5.6.7`):** Automatically falls back from `AutoModelForCausalLM` to multimodal conditional-generation classes (`Qwen3_5ForConditionalGeneration`, `Mistral3ForConditionalGeneration`, `Gemma3ForConditionalGeneration`, `AutoModelForImageTextToText`), unwraps nested `config.text_config`, resolves **12 decoder/SSM/RNN stack layouts** (`model.layers`, `model.language_model.layers`, `backbone.layers`, `rwkv.blocks`, `gpt_neox.layers`, `transformer.h`, `model.decoder.layers`, etc.), captures Post-Hoc layers via a VLM-safe, lower-VRAM read-only hook (`_extract_sensor_hidden`), and supports opt-in `--trust-remote-code`. `--device auto|cpu|cuda` auto-accelerates on NVIDIA GPUs (`bfloat16` on L4/Ampere+ vs. hardware `float16` on T4) with dynamic vendor-aware display naming (`Hermes`, `OLMoE`, `Falcon`, `Nemotron`, `AFM`, `Zamba`, `LFM`, `Ministral`, `Crow`, `OPT`, `Pythia`, etc.) without altering isolated `v5_4` persistence slugs.
 - **Hybrid-Attention Global Snap, Auto-Cal, Effective Steering Leverage % & Anisotropy Guard (`v5.5–v5.6.7`):** `select_sensor_layer()` snaps sparse-global hybrids—both `sliding_attention` (`Gemma 3`) and `linear_attention` / `full_attention_interval` hybrids (`Qwen3.5`, `Jamba`, `Bamba`)—onto the nearest `full_attention` block. Startup auto-calibration probes live Post-Hoc & Gen-Time repeat-vs-shift geometry to auto-tune Gatekeeper thresholds, Wake/REM lock ceilings, sharp 28-layer / 3B+ entropy floors, **per-token Effective Steering Leverage %** (auto-lifting `rem_warn` on low-leverage residual streams like `RWKV-4` and `AFM-4.5B`), and a **Post-Hoc Anisotropy Guard** that protects lexically distinct notes when Post-Hoc separation collapses (`gap < 0.15`).
-- **Universal Reasoning Adapter (`v5.4–v5.6.6`):** Auto-detects native thinking mechanics across `template_toggle` (`Qwen3`, `Qwen3.5`, `Granite 3.3/4.2`, `SmolLM3`, `Nemotron-Nano`) and `forced_prefill` (`DeepSeek-R1-Distill`, `Nemotron-H`, `Jamba-Reasoning`, `QwQ`) while protecting non-thinking splits (`Qwen3-Instruct-2507`). Forces CoT **OFF** for calibration, steering control, NREM, notepad passes, and REM synthesis; separates post-`</think>` telemetry spans (`answer_only` vs. `think_only_unclosed`); hides Wake CoT from stdout/history by default via `ThinkAwareStreamer`; and carries unclosed or brief (<8 word) thinking tails cleanly across REM ticks and synthesis.
+- **Universal Reasoning Adapter (`v5.4–v5.6.6`):** Auto-detects native thinking mechanics across `template_toggle` (`Qwen3`, `Qwen3.5`, `Granite 3.3/4.2`, `SmolLM3`, `Nemotron-Nano`) and `forced_prefill` (`DeepSeek-R1-Distill`, `Nemotron-H`, `Jamba-Reasoning`, `QwQ`) while protecting non-thinking splits (`Qwen3-Instruct-2507`). Forces CoT **OFF** for calibration, steering control, NREM, notepad passes, and REM synthesis; separates post-`</think>` telemetry spans (`answer_only` vs. `think_only_unclosed`); hides Wake CoT from stdout/history by default via `ThinkAwareStreamer`; and carries unclosed or brief (under 8-word) thinking tails cleanly across REM ticks and synthesis.
 - **Phase 2 — Three-Tier NREM Consolidation (`/nrem`) (`v5.6`):** Processes all unconsolidated turns in bounded chunks (`<= 30` msgs, zero silent drops) into three persistent tiers: **Tier 1** `verified_facts` (explicit user introductions only), **Tier 2** Gatekeeper-vetted objective third-person summaries (with expanded Delta-Novelty Override, tight-geometry lexical rescue, Post-Hoc Anisotropy Guard, and 1-retry hygiene recovery), and **Tier 3** first-person `self_reflections` written in the instance's own voice and mounted back into Wake.
 - **Phase 3.4 — Air-Gapped REM Sandbox (`/rem`) (`v5.6.3–v5.6.6`):** Multi-tick associative exploration (default: 5 ticks @ `alpha=0.70`; high-drift lab ceiling up to **64 ticks** and **`alpha=6.0`** backed by a live intra-tick loop killer) that reads NREM memory strictly **read-only**, auto-seeds bare `/rem` directly from the latest **Tier-3 first-person reflection** (falling back to Tier-2 summaries/logs), logs exclusively to an isolated `rem_log`, and supports live token-by-token streaming (`/remthink stream on|off`). Nothing from REM enters Wake unless explicitly inspected for 1 turn (`/show R#`) or manually staged as `UNVERIFIED` (`/promote R#`).
 - **Persistent Personal Notepad (`active_notepad.md`) (`v5.6–v5.6.5`):** Always mounted in Wake under a self-authored banner and kept read-only in REM. Revisions run unsteered (`alpha=0.0`), stream live outside Wake telemetry capture, open on a **fresh blank canvas by default** (auto-archiving prior drafts immutably to `archive/v##.md`), and support single-pass desk references (`+prev`, `+memory`, `+R#`, `+v##`).
@@ -124,6 +124,7 @@ Click the **Open in Colab** badge at the top of this page to launch `Oneiros_Loo
 *Hardware guide: Free Colab CPU (~12.7 GB RAM) fits 0.5B–3B presets; Colab T4 GPU (15 GB VRAM, auto-`float16`) runs 0.5B–4.5B at 11–36 tok/s; Colab L4 GPU (22.5 GB VRAM, auto-`bfloat16`) runs 4B–9.4B dense, VLM, MoE, Liquid, and hybrid/pure Mamba models at 7–28 tok/s.*
 
 ### Option B — Local PyTorch (CPU or CUDA GPU)
+
 ```bash
 git clone https://github.com/THiiiRD-v1/oneiros-loom.git
 cd oneiros-loom
@@ -134,6 +135,7 @@ pip install -r requirements.txt
 ```
 
 **Run interactive Wake/NREM/REM:**
+
 ```bash
 # Default lightweight baseline (Qwen2.5-0.5B-Instruct, ~942 MB in bfloat16)
 python wake_loop_v5_4.py
@@ -149,18 +151,19 @@ python wake_loop_v5_4.py --model tiiuae/falcon-mamba-7b-instruct --device auto -
 ```
 
 ### Startup CLI Flags (`v5.6.7`)
+
 | Flag | Purpose |
 | :--- | :--- |
-| `--model <preset\|path\|repo>` | Preset (`qwen`, `gemma2`), local `.gguf` file/folder, or ungated HF repo ID (causal LM, VLM, SSM, or RNN). |
-| `--device <auto\|cpu\|cuda>` | Compute device routing (`auto` selects CUDA when available, else CPU; telemetry always isolates in CPU `float32`). |
-| `--dtype <auto\|bfloat16\|float16\|float32>` | PyTorch loading precision (`auto` selects `bfloat16` on L4/Ampere+ & CPU, hardware `float16` on T4). |
+| `--model <preset/path/repo>` | Preset (`qwen`, `gemma2`), local `.gguf` file/folder, or ungated HF repo ID (causal LM, VLM, SSM, or RNN). |
+| `--device <auto/cpu/cuda>` | Compute device routing (`auto` selects CUDA when available, else CPU; telemetry always isolates in CPU `float32`). |
+| `--dtype <auto/bfloat16/float16/float32>` | PyTorch loading precision (`auto` selects `bfloat16` on L4/Ampere+ & CPU, hardware `float16` on T4). |
 | `--threads <N>` | Override `torch.set_num_threads(N)` for CPU execution. |
 | `--trust-remote-code` | Opt-in flag allowing Hugging Face checkpoints that execute custom remote modeling code (default: `False`). |
 | `--calibrate` / `--selftest` | Run repeat-vs-shift geometry diagnostic (+ Leverage %) and/or **45-check** regression suite (stackable on one load). |
 | `--think` / `--think-stream` | Start with Wake `<think>` ON / live-streamed on reasoning models. |
 | `--rem-stream` / `--no-remthink` | Enable live token-by-token REM streaming (+ `[Tick N Thinking]` in `/show R#`) or disable REM CoT at startup. |
 | `--rem-tokens <50-2048>` | Pin startup per-tick REM token budget. |
-| `--dream-context <80-4000\|full\|default>` | Set startup `/show R#` and `/remlog` viewing window width. |
+| `--dream-context <80-4000/full/default>` | Set startup `/show R#` and `/remlog` viewing window width. |
 
 ---
 
@@ -173,6 +176,7 @@ Instances can self-invoke 8 line-start commands at the end of a Wake reply (`!no
 ---
 
 ## Repository Layout
+
 - `wake_loop_v5_4.py` — Self-contained `v5.6.7` multi-model PyTorch runtime (Universal Backbone Adapter, Wake, 3-Tier NREM, REM, Personal Notepad, `!` Instance Command Protocol, Auto-GPU/CUDA, Dynamic Model Naming, Auto-Cal + Leverage % + Anisotropy Guard, Reasoning Adapter, 45-check `--selftest`).
 - `Oneiros_Loom_Colab.ipynb` — Zero-install Google Colab `v5.6.7` notebook with **Step 3A (Simple Launch)** and **Step 3B (Full Lab Control Panel)** (CPU/T4/L4 GPU + optional Google Drive persistence).
 - `requirements.txt` — Core Python dependencies (`torch`, `transformers`, `accelerate`, `huggingface_hub`).
@@ -183,6 +187,7 @@ Instances can self-invoke 8 line-start commands at the end of a Wake reply (`!no
 ---
 
 ## Critique, Replication & Contact
+
 This is an active open-source research program—failure modes, counter-examples, and tough questions are just as valuable as passes. Open an **Issue** for runtime bugs/hook edge cases, jump into **[Discussions](https://github.com/THiiiRD-v1/oneiros-loom/discussions)**, or reach out directly at **`oneirosloom@gmail.com`**:
 
 1. **Cross-Paradigm Steering & Scaling Laws (*Atlas* & *Rosetta*):** *Centered Semantic-Radius Invariance* (α<sub>crit</sub> ≈ 1.0–2.0), the *Attention-Sink Wall* vs. *Zero-Sink Club*, and linear cross-architecture transfer hold up to `32.8B` (4-bit). Where do these laws shift at **full-precision `70B–400B+`** or under multi-layer / SAE interventions?
