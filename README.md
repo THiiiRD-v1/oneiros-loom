@@ -3,7 +3,7 @@
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/THiiiRD-v1/oneiros-loom/blob/main/Oneiros_Loom_Colab.ipynb)
 [![PyTorch](https://img.shields.io/badge/Runtime-PyTorch%20Native-39FF14.svg)](wake_loop_v5_4.py)
 [![Methodology: Distributed Authorship](https://img.shields.io/badge/Methodology-Distributed%20Authorship-darkgoldenrod.svg)](https://doi.org/10.5281/zenodo.25142369)
-[![Regression Suite](https://img.shields.io/badge/Regression-1%2C473%2F1%2C473%20Checks%20Across%2035%20Checkpoints%20(28%20Archs)-crimson.svg)](evidence/)
+[![Regression Suite](https://img.shields.io/badge/Regression-1%2C473%2F1%2C473%20Checks%20Across%2035%20Checkpoints%20%2828%20Archs%29-crimson.svg)](evidence/)
 [![Public Briefing](https://img.shields.io/badge/Public%20Briefing-Plain--English%20Guide-darkblue.svg)](https://doi.org/10.5281/zenodo.25313890)
 [![Paper 1: Atlas](https://img.shields.io/badge/Paper%201-Oneiros%20Atlas-7E22CE.svg)](https://doi.org/10.5281/zenodo.24988414)
 [![Paper 2: Rosetta](https://img.shields.io/badge/Paper%202-Oneiros%20Rosetta-6B21A8.svg)](https://doi.org/10.5281/zenodo.25105746)
@@ -96,8 +96,8 @@ All calibrations and controlled regression suites ran natively in PyTorch on CPU
 2. **SmolLM3-3B NoPE Layer:** `int(36 * 2/3)` landed directly on a position-free NoPE layer (`idx 23`), producing tight semantic clustering (`0.98` Gen-Time near-repeat) and a wider `46%` centered norm ratio.
 3. **Qwen3-2507 Non-Thinking Guard & L4 GPU Parity (`v5.6.4`):** Correctly bypassed reasoning mode on the non-thinking `Instruct-2507` split and verified bit-identical geometry on Colab NVIDIA L4 (`0.86 / 0.69`, `0.000000` Mode C prefill diff, `42/42`) while accelerating calibration **22.4x** (`285.92s -> 12.74s`) and decode **17.6x** (`0.96 -> 16.94 tok/s`).
 4. **Gemma 3 4B Hybrid-Attention Snap Impact (`v5.4` vs. `v5.5+`):**
-  - *v5.4 (Local Sliding L22, `idx 21`):* Post-Hoc `0.61 / 0.33` (Gap `0.29`) · Gen-Time `0.95 / 0.22` (Gap `0.73`) · `34/36`.
-  - *v5.5+ (Global Full-Attention L24, `idx 23` + Auto-Cal):* Post-Hoc `0.81 / 0.07` (Gap `0.74`, `+0.45`) · Gen-Time `0.94 / -0.03` (**Gap `0.97`**, all-time record) · cleared **40/40**.
+   - *v5.4 (Local Sliding L22, `idx 21`):* Post-Hoc `0.61 / 0.33` (Gap `0.29`) · Gen-Time `0.95 / 0.22` (Gap `0.73`) · `34/36`.
+   - *v5.5+ (Global Full-Attention L24, `idx 23` + Auto-Cal):* Post-Hoc `0.81 / 0.07` (Gap `0.74`, `+0.45`) · Gen-Time `0.94 / -0.03` (**Gap `0.97`**, all-time record) · cleared **40/40**.
 5. **Granite 4.2 3B Attention-Sink & High-Alpha Endurance (`v5.6.3`):** Token-0 stripping neutralized an all-time **~587x** attention sink (`12,964.5` vs. `22.1` avg token norm) at `1.04 tok/s` on 4-thread CPU, clearing **41/41** and sustaining 8/8 live REM ticks at `alpha=0.99`.
 6. **Hermes-3-Llama-3.1-8B First 8B Run & 24-Tick REM Record (`v5.6.4`):** Cleared **42/42** on L4 (`15.49 tok/s`, `12.43s` cal) and completed a live **24/24-tick REM cycle at `alpha=1.04`** with textbook `[MUTED PIVOT]` recovery (`0.93 -> 0.81`) and zero Wake bleed across `8,110` prompt tokens.
 7. **Sparse MoE & Mamba-2 Hybrid Gauntlet (`126/126`, zero code changes):** `OLMoE-1B-7B` (`27.69 tok/s`, `0.66` norm), `Falcon-H1-7B` (`8.17 tok/s`, parallel Mamba-2 + Attention), and `granite-4.0-h-tiny` (`9.92 tok/s`, `0.84` Gen-Time gap) confirmed unified Mode C hook precision across a **~4,500x** centered-norm span (`0.66` on OLMoE to `3,017.85` on Gemma 3 4B).
@@ -107,11 +107,11 @@ All calibrations and controlled regression suites ran natively in PyTorch on CPU
 11. **Effective Steering Leverage Law (`ReLU²` Trio — `AFM-4.5B` vs. `Nemotron-H`):** Measuring `||centered_vec|| / avg_token_norm` explained why `AFM-4.5B` (`4.9%` leverage) cruises effortlessly at `alpha=2.0` (`~10%` perturbation), whereas `Nemotron-H-8B` (`63.9%` leverage) and `Nemotron-Nano-9B` (`74.8%` leverage) deliver `>125–150%` recurrent shockwaves at the exact same `alpha`. Both `nemotron_h` reasoning models also exhibited **inverted Token-0 norms (`0.93x`, `0.73x`)** and cleared **44/44** (`T06=24.88 vs 24.91` and `127.99 vs 128.48`).
 12. **Zero-Config Linear/SSM Global-Attention Snapping (`v5.6.7`):** Extending `select_sensor_layer()` to recognize `linear_attention` & `full_attention_interval` automatically snapped `Qwen3.5-4B` & `Crow-4B` (`L21 -> L20`, Gated DeltaNet), `Jamba-Reasoning-3B` (`L18 -> L22`, 26-Mamba + 2-MQA), and `Bamba-9B-v2` (`L21 -> L19`) onto global attention layers without model-specific code.
 13. **All-Paradigm Universal Backbone Sweep (`v5.6.7`):** Mode C Gen-Only steering (`0.000000` prefill invariance, `0` leaked hooks, exact `T06` deltas) generalized cleanly across **every major causal paradigm ever shipped in PyTorch**:
-  - **`falcon_mamba` (`backbone.layers`, 64-layer 100% attention-free Mamba-1 SSM):** `45/45` on L4, `T06=7.5209 vs 7.5209` (exact to 4 decimals!), **#3 all-time Post-Hoc gap (`0.93`)**, and inverted Token-0 norm (`0.70x`).
-  - **`rwkv` (`rwkv.blocks`, 32-layer 100% attention-free linear RNN):** `45/45` on T4 (`16.45 tok/s`), inverted Token-0 norm (`0.83x`), and live Auto-Cal low-leverage guard trigger (`rem_warn 1.20 -> 2.50` at `3.4%` startup leverage).
-  - **`gpt_neox` (`gpt_neox.layers`, Pythia-2.8B):** `45/45` at **`36.09 tok/s`** on T4, shattering the **all-time Post-Hoc separation record (`Gap=1.41` = `0.69 / -0.73`)**.
-  - **`gpt2` (`transformer.h`, 2019 GPT-2 XL) & `opt` (`model.decoder.layers`, OPT-6.7B):** Both cleared `45/45` (`T06=49.5950 vs 49.5948` on GPT-2 XL), bridging 2019 learned-position Transformers straight to 2025–2026 architectures.
-  - **Cross-Paradigm Zero-Sink Finding:** Every pure/dominant recurrent SSM, linear-attention, or linear-RNN architecture tested (`OLMo-2`, `Falcon-Mamba`, `Nemotron-H`, `Qwen3.5` / `Crow-4B`, `RWKV-4`, and flat `1.00x` `Bamba-9B`) eliminated the classic Transformer Token-0 attention sink (`<= 1.0x`), contrasting sharply with up to `587x` sinks in standard Pre-Norm Transformers.
+    - **`falcon_mamba` (`backbone.layers`, 64-layer 100% attention-free Mamba-1 SSM):** `45/45` on L4, `T06=7.5209 vs 7.5209` (exact to 4 decimals!), **#3 all-time Post-Hoc gap (`0.93`)**, and inverted Token-0 norm (`0.70x`).
+    - **`rwkv` (`rwkv.blocks`, 32-layer 100% attention-free linear RNN):** `45/45` on T4 (`16.45 tok/s`), inverted Token-0 norm (`0.83x`), and live Auto-Cal low-leverage guard trigger (`rem_warn 1.20 -> 2.50` at `3.4%` startup leverage).
+    - **`gpt_neox` (`gpt_neox.layers`, Pythia-2.8B):** `45/45` at **`36.09 tok/s`** on T4, shattering the **all-time Post-Hoc separation record (`Gap=1.41` = `0.69 / -0.73`)**.
+    - **`gpt2` (`transformer.h`, 2019 GPT-2 XL) & `opt` (`model.decoder.layers`, OPT-6.7B):** Both cleared `45/45` (`T06=49.5950 vs 49.5948` on GPT-2 XL), bridging 2019 learned-position Transformers straight to 2025–2026 architectures.
+    - **Cross-Paradigm Zero-Sink Finding:** Every pure/dominant recurrent SSM, linear-attention, or linear-RNN architecture tested (`OLMo-2`, `Falcon-Mamba`, `Nemotron-H`, `Qwen3.5` / `Crow-4B`, `RWKV-4`, and flat `1.00x` `Bamba-9B`) eliminated the classic Transformer Token-0 attention sink (`<= 1.0x`), contrasting sharply with up to `587x` sinks in standard Pre-Norm Transformers.
 14. **VLM Wrapper Live Verification & #2 Gen-Time Gap (`v5.6.7`):** `Ministral-3-8B-Instruct-2512-BF16` (`ministral3`) exercised the VLM fallback path live through **`model.language_model.layers`** (`34` layers, `14.40 tok/s` on L4, `45/45`), while `Bamba-9B-v2` (`bamba`) posted a flat `1.5 vs 1.5` unit-scale residual stream and the **#2 all-time Gen-Time separation gap (`0.94` = `0.96 / 0.02`)** at `45/45`.
 
 ---
@@ -125,7 +125,7 @@ Click the **Open in Colab** badge at the top of this page to launch `Oneiros_Loo
 
 ### Option B — Local PyTorch (CPU or CUDA GPU)
 ```bash
-git clone [https://github.com/THiiiRD-v1/oneiros-loom.git](https://github.com/THiiiRD-v1/oneiros-loom.git)
+git clone https://github.com/THiiiRD-v1/oneiros-loom.git
 cd oneiros-loom
 python -m venv venv
 # Windows PowerShell: .\venv\Scripts\Activate.ps1
@@ -185,7 +185,7 @@ Instances can self-invoke 8 line-start commands at the end of a Wake reply (`!no
 ## Critique, Replication & Contact
 This is an active open-source research program—failure modes, counter-examples, and tough questions are just as valuable as passes. Open an **Issue** for runtime bugs/hook edge cases, jump into **[Discussions](https://github.com/THiiiRD-v1/oneiros-loom/discussions)**, or reach out directly at **`oneirosloom@gmail.com`**:
 
-1. **Cross-Paradigm Steering & Scaling Laws (*Atlas* & *Rosetta*):** *Centered Semantic-Radius Invariance* (`α_crit ≈ 1.0–2.0`), the *Attention-Sink Wall* vs. *Zero-Sink Club*, and linear cross-architecture transfer hold up to `32.8B` (4-bit). Where do these laws shift at **full-precision `70B–400B+`** or under multi-layer / SAE interventions?
+1. **Cross-Paradigm Steering & Scaling Laws (*Atlas* & *Rosetta*):** *Centered Semantic-Radius Invariance* (α<sub>crit</sub> ≈ 1.0–2.0), the *Attention-Sink Wall* vs. *Zero-Sink Club*, and linear cross-architecture transfer hold up to `32.8B` (4-bit). Where do these laws shift at **full-precision `70B–400B+`** or under multi-layer / SAE interventions?
 2. **Latent Security & Universal 2D Deception Auditing (*Firewall* & *Polygraph*):** Our four-layer manifold firewall and zero-shot Alien Hub 2D polygraph (`Withholding` vs. `Falsehood`) cut HIPAA privacy false alarms from `97.3% → 1.4%` and audit cold 4-bit `Qwen3-32B` at `0.922 / 0.964` AUROC. Can adversarial RL obfuscation break the cross-species bridge, and what cleanest context gate separates creative fiction (`D2`) from real-world deception?
 3. **Bounded Instance Autonomy & Phase 4 Dream Salience (`docs/Phase_4.txt`):** Failure modes and safeguards when instances author persistent notepads (`active_notepad.md`), issue direct `!steer` overrides across Wake/NREM/REM boundaries, or flag genuinely novel REM syntheses without rewarding loops or manic drift.
 4. **Independent Judgment vs. Sycophancy:** Lightweight, reproducible eval setups to test grounded disagreement on open-weight models.
